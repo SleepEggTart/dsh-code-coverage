@@ -1,0 +1,4 @@
+# DSH 插件配置：只允许 insert 自己的 id（顶层为 patch 操作列表，与官方实例一致）
+- insert:
+    - id: dsh-code-coverage
+      name: 'dsh-code-coverage/plugin'
