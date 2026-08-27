@@ -99,7 +99,17 @@ export async function main(argv: string[]): Promise<void> {
   try {
     cli.parse(argv, { run: true })
   } catch (e) {
-    console.error(pc.red(`错误: ${e instanceof Error ? e.message : String(e)}`))
+    const msg = e instanceof Error ? e.message : String(e)
+    // 提供可操作的修复建议，而非仅报错
+    if (msg.includes('ENOENT') || msg.includes('不存在')) {
+      console.error(pc.red(`错误: ${msg}`))
+      console.error(pc.dim('提示: 请确认项目路径正确，且项目中存在 package.json'))
+    } else if (msg.includes('.dsh')) {
+      console.error(pc.red(`错误: ${msg}`))
+      console.error(pc.dim('提示: 请确认已安装 DSH（~/.dsh 目录应存在）'))
+    } else {
+      console.error(pc.red(`错误: ${msg}`))
+    }
     process.exitCode = 1
   }
 }
