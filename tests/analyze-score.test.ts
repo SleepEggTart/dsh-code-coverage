@@ -96,4 +96,75 @@ describe('computeTrustScore 信任分', () => {
     const r = computeTrustScore({ ai: { fileCount: 0, totalLines: 0, coveredLines: 0, coveragePct: 0 }, human: { fileCount: 0, totalLines: 0, coveredLines: 0, coveragePct: 0 }, untestedAiFiles: [], aiFilesMissingCoverage: 0, totalFiles: 0 })
     expect(r).toEqual({ score: null, grade: null })
   })
+
+  it('边界值：0% 应为 D', () => {
+    const r = computeTrustScore(mk(0))
+    expect(r.score).toBe(0)
+    expect(r.grade).toBe('D')
+  })
+
+  it('边界值：100% 应为 A', () => {
+    const r = computeTrustScore(mk(100))
+    expect(r.score).toBe(100)
+    expect(r.grade).toBe('A')
+  })
+})
+
+describe('analyze 更多边界场景', () => {
+  it('完全空的覆盖率和归因（无任何文件）', () => {
+    const result = analyze(
+      { files: new Map(), sessionCount: 0, sessionIds: [] },
+      { files: new Map(), testCommand: null, testRan: false },
+    )
+    expect(result.ai.totalLines).toBe(0)
+    expect(result.human.totalLines).toBe(0)
+    expect(result.untestedAiFiles).toHaveLength(0)
+    expect(result.totalFiles).toBe(0)
+  })
+
+  it('所有 AI 文件全部未覆盖时按未覆盖行数降序', () => {
+    const result = analyze(
+      mkAttribution(['a.js', 'b.js', 'c.js']),
+      mkCoverage([
+        ['a.js', 200, 0],   // 未覆盖 200
+        ['b.js', 100, 0],   // 未覆盖 100
+        ['c.js', 150, 0],   // 未覆盖 150
+      ]),
+    )
+    expect(result.untestedAiFiles.map((f) => f.file)).toEqual(['a.js', 'c.js', 'b.js'])
+    expect(result.untestedAiFiles.map((f) => f.uncoveredLines)).toEqual([200, 150, 100])
+  })
+
+  it('同未覆盖行数时按路径字典序稳定排序', () => {
+    const result = analyze(
+      mkAttribution(['z.js', 'a.js']),
+      mkCoverage([
+        ['z.js', 50, 0],
+        ['a.js', 50, 0],
+      ]),
+    )
+    expect(result.untestedAiFiles.map((f) => f.file)).toEqual(['a.js', 'z.js'])
+  })
+
+  it('多人写同一文件时 lastWriteAt 取最大时间', () => {
+    const attribution: AttributionResult = {
+      files: new Map([
+        ['shared.js', {
+          file: 'shared.js',
+          writes: [
+            { tool: 'write', time: 100, sessionId: 's1' },
+            { tool: 'edit', time: 500, sessionId: 's2' },
+            { tool: 'write', time: 300, sessionId: 's3' },
+          ],
+        }],
+      ]),
+      sessionCount: 3,
+      sessionIds: ['s1', 's2', 's3'],
+    }
+    const result = analyze(
+      attribution,
+      mkCoverage([['shared.js', 100, 50]]),
+    )
+    expect(result.untestedAiFiles[0].lastWriteAt).toBe(500)
+  })
 })
