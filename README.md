@@ -1,5 +1,10 @@
 # dsh-code-coverage
 
+[![CI](https://github.com/SleepEggTart/dsh-code-coverage/actions/workflows/ci.yml/badge.svg)](https://github.com/SleepEggTart/dsh-code-coverage/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/dsh-code-coverage)](https://www.npmjs.com/package/dsh-code-coverage)
+[![license](https://img.shields.io/npm/l/dsh-code-coverage)](LICENSE)
+[![node](https://img.shields.io/node/v-lts/dsh-code-coverage)](package.json)
+
 > AI 给你写的代码，到底有多少在被测试保护着？
 
 解析 [DeepSeek Harness](https://github.com/nicepkg/deepseek-harness)（DSH）session 日志，归因 AI 写了哪些文件，再叠加 [c8](https://github.com/bcoe/c8) 覆盖率数据，产出 **「AI 代码 vs 人工代码」覆盖率对比**、未测 AI 文件风险清单与信任分。
@@ -22,12 +27,20 @@ AI 生成的代码覆盖率反而更高——因为 AI 写代码的同时把测�
 ## 安装
 
 ```bash
+# 全局安装
 npm install -g dsh-code-coverage
-# 或
+
+# 或直接运行（无需安装）
 npx dsh-code-coverage
+
+# 作为项目依赖
+npm install -D dsh-code-coverage
 ```
 
-**前提条件**：Node.js ≥ 18，且本机已安装 DSH（`~/.dsh` 目录存在）。
+**前提条件**：
+- Node.js ≥ 18
+- 本机已安装 DeepSeek Harness（`~/.dsh` 目录存在）
+- 项目中存在 `package.json`
 
 ## 快速开始
 
@@ -44,6 +57,9 @@ dsh-code-coverage --test-command "npm test -- --pool=threads"
 # 输出 JSON（供脚本/插件消费）
 dsh-code-coverage --json
 
+# 生成 HTML 报告
+dsh-code-coverage --html report.html
+
 # 限制"高危未测文件"显示条数
 dsh-code-coverage --top 5
 ```
@@ -56,6 +72,7 @@ dsh-code-coverage --top 5
 | `--test-command <cmd>` | 覆盖自动探测的测试命令 |
 | `--dsh-root <dir>` | DSH 根目录（默认：`~/.dsh`，主要用于测试） |
 | `--json` | 输出 JSON 格式 |
+| `--html <file>` | 生成 HTML 报告到指定文件路径 |
 | `--top <n>` | 高危未测文件显示条数（默认：10） |
 | `--help` | 查看帮助 |
 | `--version` | 查看版本 |
@@ -84,6 +101,17 @@ dsh-code-coverage --top 5
     1. src/hooks/userealsendmutation.ts — 250 行未覆盖
     2. ...
 ```
+
+## 作为 DSH 插件使用
+
+将本包安装为 DSH 插件后，Agent 在会话中可直接调用 `code_coverage_check` 工具，无需手动运行 CLI：
+
+```bash
+# 在 DSH 中安装插件
+npm install -g dsh-code-coverage
+```
+
+工具会自动读取当前会话日志进行归因，产出信任分卡片。
 
 ## 工作原理
 
@@ -126,9 +154,29 @@ dsh-code-coverage --top 5
 
 | 版本 | 状态 | 说明 |
 |------|------|------|
-| **v0.1** | ✅ 已发布 | 文件级归因、c8 覆盖率叠加、信任分、终端 + JSON 输出 |
+| **v0.1** | ✅ 已发布 | 文件级归因、c8 覆盖率叠加、信任分、终端 + JSON + HTML 输出 |
 | **v0.2** | 计划中 | `dsh-code-coverage fix` — 自动为未测 AI 文件补测试，然后重跑验证 |
 | **v0.3** | 计划中 | 行级归因（当前仅支持文件级） |
+
+## 开发
+
+```bash
+# 克隆仓库
+git clone https://github.com/SleepEggTart/dsh-code-coverage.git
+cd dsh-code-coverage
+
+# 安装依赖
+npm install
+
+# 构建
+npm run build
+
+# 运行测试
+npm test
+
+# 类型检查
+npm run typecheck
+```
 
 ## License
 
