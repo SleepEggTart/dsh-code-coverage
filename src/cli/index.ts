@@ -11,17 +11,17 @@ const cli = cac('dsh-code-coverage')
 cli
   .command('[dir]', '分析 AI 生成代码的测试覆盖率（默认命令）')
   .option('--cwd <dir>', '目标项目目录（默认当前目录）')
-  .option('--test-command <cmd>', '覆盖自动探测的测试命令')
-  .option('--dsh-root <dir>', 'DSH 根目录（默认 ~/.dsh），测试用')
-  .option('--json', '输出 JSON（供脚本/插件消费）')
+  .option('--test-command <cmd>', '覆盖自动探测的测试命令（如 "npm test -- --pool=threads"）')
+  .option('--dsh-root <dir>', 'DSH 根目录（默认 ~/.dsh），主要用于测试')
+  .option('--json', '输出 JSON 格式（供脚本/插件消费）')
   .option('--html <file>', '生成 HTML 报告到指定文件路径')
-  .option('--top <n>', '高危未测文件显示条数', { default: 10 })
+  .option('--top <n>', '高危未测文件显示条数（默认 10）', { default: 10 })
   .action(run)
 
 cli
   .command('fix', '为未测 AI 文件自动补测试（v0.2 预留）')
   .action(() => {
-    console.log(pc.yellow('coming in v0.2'))
+    console.log(pc.yellow('⚡ coming in v0.2 — 自动为未测 AI 文件补测试并重跑验证'))
   })
 
 cli.help()
