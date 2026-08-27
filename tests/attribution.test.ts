@@ -20,6 +20,25 @@ describe('toRelativeKey 路径归一化', () => {
     const root = path.resolve('C:', 'proj')
     expect(toRelativeKey(root, root)).toBeNull()
   })
+  it('子目录深层嵌套路径正确归一化', () => {
+    const root = path.resolve('C:', 'proj')
+    expect(toRelativeKey(root, 'C:\\proj\\src\\components\\ui\\Button.TSX')).toBe('src/components/ui/button.tsx')
+  })
+  it('空路径返回 null', () => {
+    const root = path.resolve('C:', 'proj')
+    expect(toRelativeKey(root, '')).toBeNull()
+  })
+  it('相对路径（无盘符）在 Windows 上可能被解析为项目内或外，不崩溃', () => {
+    const root = path.resolve('C:', 'proj')
+    // 不应抛异常
+    const result = toRelativeKey(root, 'relative\\path\\x.js')
+    expect(result === null || typeof result === 'string').toBe(true)
+  })
+  it('路径分隔符统一为正斜杠', () => {
+    const root = path.resolve('C:', 'proj')
+    const result = toRelativeKey(root, 'C:\\proj\\a\\b\\c.ts')
+    expect(result).not.toContain('\\')
+  })
 })
 
 describe('DshSessionAttribution 归因', () => {
