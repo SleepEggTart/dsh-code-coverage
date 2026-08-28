@@ -1,6 +1,6 @@
 # dsh-code-coverage 产品需求文档（PRD）
 
-> 版本：v0.2 规划期 · 更新日期：2026-08-28
+> 版本：v0.2.1 开发期 · 更新日期：2026-08-28
 > 一句话卖点：**AI 给你写的代码，到底有多少在被测试保护着？**
 
 ## 一、产品定位
@@ -37,6 +37,43 @@ DSH（DeepSeek Harness）生态的「AI 代码信任验证」插件。差异化�
 - GitHub：https://github.com/SleepEggTart/dsh-code-coverage（v0.1.0）
 - Discussion #2000 showcase 回帖已发
 - npm 发布：暂缓（安装走 GitHub clone + install-plugin.ps1）
+
+### 3.5 v0.2 已完成（2026-08-28，CLI 侧闭环）
+- `fix` 命令：跑管线 → 存档基线 → Top N 高危未测 AI 文件摘要 + 写 `dsh-fix-plan.json`（含建议测试文件路径与 agent 指引）
+- `verify` 命令：重跑管线 → 与上次存档对比（信任分/覆盖率/未测数 Δ + ↑↓）→ 输出闭环成功/未生效结论
+- 运行存档：每次运行追加 `<项目>/.dsh-coverage/history.jsonl`（损坏行容错）
+- 测试文件分离统计：AI 写的 `*.test.*`/`__tests__/` 不计入 AI 源码组，单独输出 `aiTestFileCount`
+- 71/71 测试通过；已提交 GitHub
+
+## 三A、v0.2.1 需求：插件侧闭环（本期开发）
+
+### 目标
+
+v0.2 的 fix/verify 目前只是 CLI 命令，DSH 对话里的 agent 无法调用。本期把它们注册为 DSH 工具，让用户在对话里说"帮我提高信任分"即可走完 发现→补测→验证 全链路——**主场景（DSH 对话用户）的闭环收口**。
+
+### 功能需求
+
+#### F5：`code_coverage_fix` 工具
+- 参数：`cwd`（必填）、`testCommand?`、`dshRoot?`、`top?`（默认 1）
+- 行为：跑管线 → 存档基线 → 生成补测试计划 → 写 `<cwd>/dsh-fix-plan.json` → 返回 `{ report, summary }`
+- `report`（模型可见）：计划文本（目标文件、未覆盖行数、建议测试文件路径），引导 agent 按计划写测试
+- 卡片：标题"补测试计划 · N 个目标 · 高危 xxx（M 行未覆盖）"
+
+#### F6：`code_coverage_verify` 工具
+- 参数：`cwd`（必填）、`testCommand?`、`dshRoot?`
+- 行为：读上次存档基线（无基线报错）→ 重跑管线 → 对比输出 → 追加存档 → 返回 `{ report, summary }`
+- `report`（模型可见）：对比文本（各指标 before→after + Δ + 闭环结论），agent 据此判断是否继续补测
+- 卡片：标题"闭环成功/未生效 · 信任分 X → Y"
+
+#### 共通约定
+- 两个工具均声明 `output: { schema, render, presentationMeta }` 契约 + `presentResult` 卡片（复用既有模式）
+- `render` 只投影 `report`；`presentationMeta` 投影 `summary`
+- 无高危未测文件时 fix 返回"无需修复"报告（targets 为空）
+
+### 验收标准
+- 插件测试：两个新工具的 execute 返回结构、schema 契约、presentResult 卡片渲染、无基线时 verify 报错
+- 全量测试通过 + build
+- 真机：同步 dist 到 profile 后在 dsh web 里对话驱动 fix → agent 补测 → verify
 
 ## 四、竞品格局（2026-08-28 调研）
 

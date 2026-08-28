@@ -1,9 +1,14 @@
 /**
- * DSH 插件入口：注册 code_coverage_check 工具。
+ * DSH 插件入口：注册 code_coverage_check / code_coverage_fix / code_coverage_verify 三个工具。
  * 遵循 DSH 插件规范：导出 name/inject/apply。
  */
+import path from 'node:path'
+import fs from 'node:fs'
 import { runPipeline } from '../pipeline.js'
 import { renderTerminalReport } from '../report/terminal.js'
+import { renderVerifyReport, isClosedLoopSuccess } from '../report/verify.js'
+import { buildFixPlan } from '../core/fix.js'
+import { appendHistory, buildEntry, lastEntry } from '../core/history.js'
 import type { ToolContext, ToolDefinition, ToolResult } from './types.js'
 
 /** 插件名称 */
@@ -46,6 +51,48 @@ interface CoverageCheckResult {
   summary: CoverageSummary
 }
 
+/** fix 工具的卡片摘要 */
+interface FixSummary {
+  /** 补测试目标数 */
+  targetCount: number
+  /** 高危未测 Top1 文件（无则为 null） */
+  topFile: string | null
+  /** Top1 未覆盖行数（无则为 null） */
+  topUncoveredLines: number | null
+  /** Top1 建议测试文件路径（无则为 null） */
+  topSuggestedTestFile: string | null
+  /** 生成计划时的信任分（无 AI 代码时为 null） */
+  trustScore: number | null
+}
+
+/** fix 工具的结构化返回值 */
+interface CoverageFixResult {
+  report: string
+  summary: FixSummary
+}
+
+/** verify 工具的卡片摘要 */
+interface VerifySummary {
+  /** 闭环是否成功（信任分提升，或持平但未覆盖行下降） */
+  success: boolean
+  /** 基线信任分（无 AI 代码时为 null） */
+  beforeTrustScore: number | null
+  /** 本次信任分（无 AI 代码时为 null） */
+  afterTrustScore: number | null
+  /** 基线 AI 覆盖率（0-100） */
+  beforeAiCoveragePct: number
+  /** 本次 AI 覆盖率（0-100） */
+  afterAiCoveragePct: number
+  /** 本次未测 AI 文件数 */
+  untestedAiCount: number
+}
+
+/** verify 工具的结构化返回值 */
+interface CoverageVerifyResult {
+  report: string
+  summary: VerifySummary
+}
+
 /**
  * 移除 ANSI 转义码（用于生成纯文本报告）
  * @param str - 包含 ANSI 转义码的字符串
@@ -76,8 +123,27 @@ function toSummary(meta: unknown): CoverageSummary | undefined {
   return meta as CoverageSummary
 }
 
+/** 校验并收窄 meta 为 fix 卡片摘要 */
+function toFixSummary(meta: unknown): FixSummary | undefined {
+  if (typeof meta !== 'object' || meta === null) return undefined
+  const s = meta as Record<string, unknown>
+  if (typeof s.targetCount !== 'number') return undefined
+  if (typeof s.trustScore !== 'number' && s.trustScore !== null) return undefined
+  return meta as FixSummary
+}
+
+/** 校验并收窄 meta 为 verify 卡片摘要 */
+function toVerifySummary(meta: unknown): VerifySummary | undefined {
+  if (typeof meta !== 'object' || meta === null) return undefined
+  const s = meta as Record<string, unknown>
+  if (typeof s.success !== 'boolean') return undefined
+  if (typeof s.afterTrustScore !== 'number' && s.afterTrustScore !== null) return undefined
+  if (typeof s.beforeAiCoveragePct !== 'number' || typeof s.afterAiCoveragePct !== 'number') return undefined
+  return meta as VerifySummary
+}
+
 /**
- * 应用插件：注册 code_coverage_check 工具
+ * 应用插件：注册 code_coverage_check / code_coverage_fix / code_coverage_verify 三个工具
  * @param ctx - 工具上下文
  */
 export function apply(ctx: ToolContext): void {
@@ -146,7 +212,7 @@ export function apply(ctx: ToolContext): void {
         })
 
         // 生成纯文本报告（移除 ANSI 转义码）
-        const report = stripAnsi(
+        let report = stripAnsi(
           renderTerminalReport({
             projectRoot: result.projectRoot,
             sessionCount: result.sessionCount,
@@ -155,6 +221,13 @@ export function apply(ctx: ToolContext): void {
             trust: result.trust,
           }),
         )
+
+        // 存在历史存档时提示 agent 可用 verify 直接对比（引导闭环行为）
+        const baseline = lastEntry(cwd)
+        if (baseline) {
+          const prevScore = baseline.trustScore === null ? '无 AI 代码' : `${baseline.trustScore}（${baseline.grade}）`
+          report += `\n\n上次运行存档: 信任分 ${prevScore} · AI 覆盖率 ${baseline.aiCoveragePct}% · ${baseline.timestamp}\n如需与上次对比验证变化，调用 code_coverage_verify。`
+        }
 
         // 投影卡片摘要
         const summary: CoverageSummary = {
@@ -209,4 +282,243 @@ export function apply(ctx: ToolContext): void {
 
   // 注册工具（红线：只允许 ctx.tools.register）
   ctx.tools.register(tool)
+
+  // ===== v0.2.1 插件侧闭环：fix（发现+计划）与 verify（验证）=====
+
+  /** fix 工具：定位高危未测 AI 文件，生成补测试计划（计划写入 dsh-fix-plan.json，测试代码由 agent 编写） */
+  const fixTool: ToolDefinition = {
+    name: 'code_coverage_fix',
+    description: `定位高危未测 AI 文件并生成补测试计划。
+
+何时调用：
+- 当用户想提高信任分 / 给 AI 代码补测试时
+- 在 code_coverage_check 发现未测 AI 文件之后
+
+行为：
+- 运行目标项目测试并分析覆盖率
+- 生成补测试计划写入 <cwd>/dsh-fix-plan.json（含目标文件、未覆盖行数、建议测试文件路径）
+- 你（agent）应按计划编写测试，完成后调用 code_coverage_verify 验证
+
+前置条件：
+- 目标项目是 JavaScript/TypeScript 项目
+- 先运行过测试（存在测试命令）
+
+副作用：
+- 会运行目标项目的测试命令
+- 会写 <cwd>/dsh-fix-plan.json 与 <cwd>/.dsh-coverage/history.jsonl`,
+    parameters: {
+      type: 'object',
+      properties: {
+        cwd: {
+          type: 'string',
+          description: '项目绝对路径（必填）',
+        },
+        testCommand: {
+          type: 'string',
+          description: '测试命令（可选，默认自动探测）',
+        },
+        top: {
+          type: 'number',
+          description: '取高危未测文件前 N 个（可选，默认 1）',
+        },
+      },
+      required: ['cwd'],
+    },
+    output: {
+      schema: {
+        type: 'object',
+        description: '补测试计划结果：纯文本计划 + 卡片摘要',
+        properties: {
+          report: { type: 'string', description: '纯文本补测试计划（模型可见，含每个目标的编写指引）' },
+          summary: { type: 'object', description: 'UI 卡片摘要（presentationMeta 投影源）' },
+        },
+        required: ['report', 'summary'],
+      },
+      render: (_args, value) => {
+        const v = value as { report: string }
+        return [{ type: 'text', text: v.report }]
+      },
+      presentationMeta: (_args, value) => (value as CoverageFixResult).summary,
+    },
+    execute: async (params: Record<string, unknown>): Promise<CoverageFixResult> => {
+      const { cwd, testCommand, dshRoot, top } = params as {
+        cwd: string
+        testCommand?: string
+        dshRoot?: string
+        top?: number
+      }
+
+      try {
+        // 跑管线并存档基线（verify 据此对比）
+        const result = await runPipeline({ cwd, testCommand, dshRoot })
+        appendHistory(cwd, buildEntry(result.analysis, result.trust, result.sessionCount))
+
+        // 生成补测试计划并写入项目根（供 agent 与外部工具消费）
+        const plan = buildFixPlan(result.analysis, result.trust, cwd, top ?? 1)
+        fs.writeFileSync(
+          path.join(cwd, 'dsh-fix-plan.json'),
+          JSON.stringify(plan, null, 2) + '\n',
+          'utf-8',
+        )
+
+        // 模型可见报告：计划摘要 + 每个目标的补测试指引
+        const guidance = plan.targets.map((t) => `- ${t.guidance}`).join('\n')
+        const report =
+          plan.targets.length === 0
+            ? '没有需要修复的高危未测 AI 文件，无需补测试。'
+            : `已生成补测试计划（完整版已写入 ${path.join(cwd, 'dsh-fix-plan.json')}）：\n\n${guidance}\n\n按上述指引编写测试后，调用 code_coverage_verify 验证信任分变化。`
+
+        const summary: FixSummary = {
+          targetCount: plan.targets.length,
+          topFile: plan.targets[0]?.file ?? null,
+          topUncoveredLines: plan.targets[0]?.uncoveredLines ?? null,
+          topSuggestedTestFile: plan.targets[0]?.suggestedTestFile ?? null,
+          trustScore: plan.baseline.trustScore,
+        }
+
+        return { report, summary }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        throw new Error(`生成补测试计划失败: ${message}`)
+      }
+    },
+    presentResult: (_args, result: ToolResult) => {
+      const summary = toFixSummary(result.meta)
+      if (!summary) return undefined
+
+      const title =
+        summary.targetCount === 0
+          ? '补测试计划 · 无需修复'
+          : `补测试计划 · ${summary.targetCount} 个目标 · 高危 ${summary.topFile}（${summary.topUncoveredLines} 行未覆盖）`
+
+      const lines: string[] = []
+      if (summary.targetCount > 0 && summary.topFile && summary.topSuggestedTestFile) {
+        lines.push(`高危: ${summary.topFile} → 建议测试 ${summary.topSuggestedTestFile}`)
+        if (summary.trustScore !== null) {
+          lines.push(`当前信任分: ${summary.trustScore}/100 · 补测后运行 code_coverage_verify 验证提升`)
+        }
+      } else {
+        lines.push('所有 AI 生成代码均已被测试覆盖')
+      }
+
+      return {
+        card: 'generic',
+        title,
+        content: [{ type: 'text', text: lines.join('\n') }],
+      }
+    },
+  }
+
+  /** verify 工具：重跑管线并与上次存档对比，验证补测试闭环效果 */
+  const verifyTool: ToolDefinition = {
+    name: 'code_coverage_verify',
+    description: `重跑覆盖率分析并与上次存档对比，验证补测试闭环效果。
+
+何时调用：
+- 在按补测试计划（code_coverage_fix）编写测试之后
+- 当用户想确认信任分/覆盖率变化时
+
+行为：
+- 读取上次运行存档作为基线（无存档时报错）
+- 重跑管线并对比信任分、AI 覆盖率、未测文件数、未覆盖行数
+- 输出闭环结论：成功（指标改善）或未生效（需检查测试是否真正覆盖目标文件）
+
+前置条件：
+- 此前运行过 code_coverage_check 或 code_coverage_fix（建立基线存档）
+
+副作用：
+- 会运行目标项目的测试命令
+- 会追加 <cwd>/.dsh-coverage/history.jsonl`,
+    parameters: {
+      type: 'object',
+      properties: {
+        cwd: {
+          type: 'string',
+          description: '项目绝对路径（必填）',
+        },
+        testCommand: {
+          type: 'string',
+          description: '测试命令（可选，默认自动探测）',
+        },
+      },
+      required: ['cwd'],
+    },
+    output: {
+      schema: {
+        type: 'object',
+        description: '闭环验证结果：对比报告 + 卡片摘要',
+        properties: {
+          report: { type: 'string', description: '纯文本对比报告（模型可见）' },
+          summary: { type: 'object', description: 'UI 卡片摘要（presentationMeta 投影源）' },
+        },
+        required: ['report', 'summary'],
+      },
+      render: (_args, value) => {
+        const v = value as { report: string }
+        return [{ type: 'text', text: v.report }]
+      },
+      presentationMeta: (_args, value) => (value as CoverageVerifyResult).summary,
+    },
+    execute: async (params: Record<string, unknown>): Promise<CoverageVerifyResult> => {
+      const { cwd, testCommand, dshRoot } = params as {
+        cwd: string
+        testCommand?: string
+        dshRoot?: string
+      }
+
+      try {
+        // 读取基线（上次运行存档）
+        const baseline = lastEntry(cwd)
+        if (!baseline) {
+          throw new Error('没有可对比的历史存档，请先运行 code_coverage_check 或 code_coverage_fix 建立基线')
+        }
+
+        // 重跑管线
+        const result = await runPipeline({ cwd, testCommand, dshRoot })
+        const current = buildEntry(result.analysis, result.trust, result.sessionCount)
+
+        // 对比输出（存档在对比后追加，确保基线语义正确）
+        const report = renderVerifyReport(baseline, current)
+        appendHistory(cwd, current)
+
+        const summary: VerifySummary = {
+          success: isClosedLoopSuccess(baseline, current),
+          beforeTrustScore: baseline.trustScore,
+          afterTrustScore: current.trustScore,
+          beforeAiCoveragePct: baseline.aiCoveragePct,
+          afterAiCoveragePct: current.aiCoveragePct,
+          untestedAiCount: current.untestedAiCount,
+        }
+
+        return { report, summary }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        throw new Error(`闭环验证失败: ${message}`)
+      }
+    },
+    presentResult: (_args, result: ToolResult) => {
+      const summary = toVerifySummary(result.meta)
+      if (!summary) return undefined
+
+      const before = summary.beforeTrustScore === null ? '—' : String(summary.beforeTrustScore)
+      const title = `闭环${summary.success ? '成功' : '未生效'} · 信任分 ${before} → ${summary.afterTrustScore}`
+
+      const lines = [
+        `AI 覆盖率: ${summary.beforeAiCoveragePct}% → ${summary.afterAiCoveragePct}%`,
+        `剩余未测 AI 文件: ${summary.untestedAiCount} 个`,
+      ]
+      if (!summary.success) {
+        lines.push('提示: 检查新增测试是否真正覆盖了计划中的目标文件')
+      }
+
+      return {
+        card: 'generic',
+        title,
+        content: [{ type: 'text', text: lines.join('\n') }],
+      }
+    },
+  }
+
+  ctx.tools.register(fixTool)
+  ctx.tools.register(verifyTool)
 }

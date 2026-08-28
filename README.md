@@ -139,7 +139,7 @@ dsh-code-coverage --top 5
 
 ## 作为 DSH 插件使用
 
-将本包安装为 DSH 插件后，Agent 在会话中可直接调用 `code_coverage_check` 工具，无需手动运行 CLI：
+将本包安装为 DSH 插件后，Agent 在会话中可直接调用三个工具，无需手动运行 CLI：
 
 ```bash
 # 安装到 DSH web profile（不要用 npm install -g，全局安装不会进入 DSH）
@@ -149,7 +149,13 @@ dsh plugin --profile web add dsh-code-coverage
 dsh web
 ```
 
-工具会自动读取当前会话日志进行归因，产出信任分卡片。
+| 工具 | 用途 |
+|---|---|
+| `code_coverage_check` | 分析 AI 代码覆盖率，产出信任分卡片 |
+| `code_coverage_fix` | 定位高危未测 AI 文件，生成补测试计划（写入 `dsh-fix-plan.json`） |
+| `code_coverage_verify` | 补测后重跑管线，与上次存档对比验证闭环效果 |
+
+对话闭环示例：说"帮我提高这个项目的信任分"，Agent 会依次调用 check（发现）→ 按计划补测试 → verify（验证提升）。
 
 ## 工作原理
 

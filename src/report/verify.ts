@@ -34,6 +34,17 @@ function renderRow(row: DeltaRow): string {
 }
 
 /**
+ * 闭环成功判定：信任分提升，或（信任分持平但未覆盖行数下降）
+ * 供 CLI 渲染与插件 verify 工具共用，保证两侧口径一致
+ */
+export function isClosedLoopSuccess(baseline: HistoryEntry, current: HistoryEntry): boolean {
+  const trustUp =
+    baseline.trustScore !== null && current.trustScore !== null && current.trustScore > baseline.trustScore
+  const linesDown = current.untestedAiLines < baseline.untestedAiLines
+  return trustUp || (current.trustScore === baseline.trustScore && linesDown)
+}
+
+/**
  * 渲染 verify 对比报告
  * @param baseline 上次存档（基线）
  * @param current 本次运行结果
@@ -47,11 +58,7 @@ export function renderVerifyReport(baseline: HistoryEntry, current: HistoryEntry
     { label: '未覆盖行数', before: baseline.untestedAiLines, after: current.untestedAiLines, higherIsBetter: false },
   ]
 
-  // 闭环成功判定：信任分提升 或（信任分持平但未覆盖行数下降）
-  const trustUp =
-    baseline.trustScore !== null && current.trustScore !== null && current.trustScore > baseline.trustScore
-  const linesDown = current.untestedAiLines < baseline.untestedAiLines
-  const success = trustUp || (current.trustScore === baseline.trustScore && linesDown)
+  const success = isClosedLoopSuccess(baseline, current)
 
   const lines: string[] = []
   lines.push('🔍 dsh-code-coverage verify — 闭环验证')

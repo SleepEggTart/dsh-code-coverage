@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DshSessionAttribution } from '../src/core/attribution/dsh-session.js'
@@ -53,16 +55,27 @@ describe('端到端：fake-project + fake-dsh（真实 c8）', () => {
   }, 120000)
 
   it('CLI 二进制 --json 模式端到端', () => {
-    const cliJs = path.resolve(here, '..', 'dist', 'cli.js')
-    const res = spawnSync(
-      process.execPath,
-      [cliJs, '--cwd', fakeProject, '--dsh-root', dshRoot, '--json'],
-      { encoding: 'utf8', timeout: 120000 },
-    )
-    expect(res.status).toBe(0)
-    const out = JSON.parse(res.stdout)
-    expect(out.sessionCount).toBe(3)
-    expect(out.analysis.ai.totalLines).toBeGreaterThan(0)
-    expect(out).toHaveProperty('trust')
+    // 用 fixture 副本运行：CLI 主命令会写运行存档（.dsh-coverage），
+    // 直接跑在共享 fixture 上会与并行的 plugin 测试竞争存档状态。
+    // 归因按项目路径匹配 session，因此副本需配套生成专属 fake-dsh root
+    const tmpProject = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-e2e-cli-'))
+    fs.cpSync(fakeProject, tmpProject, { recursive: true })
+    const fake = makeFakeDsh(tmpProject)
+    try {
+      const cliJs = path.resolve(here, '..', 'dist', 'cli.js')
+      const res = spawnSync(
+        process.execPath,
+        [cliJs, '--cwd', tmpProject, '--dsh-root', fake.dshRoot, '--json'],
+        { encoding: 'utf8', timeout: 120000 },
+      )
+      expect(res.status).toBe(0)
+      const out = JSON.parse(res.stdout)
+      expect(out.sessionCount).toBe(3)
+      expect(out.analysis.ai.totalLines).toBeGreaterThan(0)
+      expect(out).toHaveProperty('trust')
+    } finally {
+      fake.cleanup()
+      fs.rmSync(tmpProject, { recursive: true, force: true })
+    }
   }, 120000)
 })

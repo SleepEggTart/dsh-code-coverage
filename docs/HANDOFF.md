@@ -2,30 +2,34 @@
 
 > 交接文档。本文件是给 AI 开发会话的完整上下文，直接阅读即可开工，无需额外背景。
 
-## 〇、当前进展（2026-08-27 更新，优先阅读）
+## 〇、当前进展（2026-08-28 更新，优先阅读）
 
-**状态：v0.1.0 已完成并发布，本文档下半部分的"任务规划"均已执行完毕，仅作背景参考。**
+**状态：v0.2 已完成并推送 GitHub；正在进行 v0.2.1「插件侧闭环」。本文档下半部分的"任务规划"均已执行完毕，仅作背景参考。**
 
 已完成：
-- 核心管线（session 归因 + c8 覆盖率 + 交叉分析 + 信任分）、CLI（终端/`--json`/`--html` 报告）、DSH 插件封装（`code_coverage_check` 工具）
-- 27/27 测试通过；真实项目验收（毕设项目 17 session：AI 68% vs 人工 5%，信任分 68/B）
-- GitHub 已发布：<https://github.com/SleepEggTart/dsh-code-coverage>（提交已压缩为单条 77bde5d）
-- Discussion #2000 showcase 回帖已发
+- **v0.1.0**：核心管线（session 归因 + c8 覆盖率 + 交叉分析 + 信任分）、CLI（终端/`--json`/`--html`）、DSH 插件（`code_coverage_check`）；真实项目验收（毕设 17 session：AI 68% vs 人工 5%，信任分 68/B）；Discussion #2000 回帖
+- **信任分卡片升级（08-27）**：execute 返回 `{ report, summary }`，presentationMeta 持久化，presentResult 渲染 GenericResultView（标题 + unicode 条形图）
+- **v0.2 闭环（08-28）**：CLI `fix`（高危未测 AI 文件 → `dsh-fix-plan.json` 补测试计划）/ `verify`（与上次存档对比 Δ + 闭环结论）；运行存档 `.dsh-coverage/history.jsonl`；analyze 测试文件分离统计（`aiTestFileCount`）
+- 71/71 测试通过；全部已推送 GitHub（master）
+- npm 发布暂缓（用户觉得流程繁琐），安装走 GitHub clone + install-plugin.ps1
 
 已踩坑（勿重复）：
-- DSH 工具注册**强制要求** `output: { schema, render, presentationMeta? }` 输出契约（本次修复见 `src/plugin/index.ts`）
+- DSH 工具注册**强制要求** `output: { schema, render, presentationMeta? }` 输出契约
 - vitest 3 默认 `pool=forks` 屏蔽 `NODE_V8_COVERAGE`，跑测试须加 `--pool=threads`
 - TRAE 沙箱禁止写 `C:\Users\<user>\.dsh\` 目录，同步插件 dist 到 profile 需用户在终端手动执行
+- cac 子命令（无位置参数的）action 签名不能带 `dir` 形参，否则 options 错位 crash
+- PowerShell 终端里 heredoc（`<<'EOF'`）不可用，git commit 多行信息用多个 `-m`
 
-**下一步（已对齐，待执行）：信任分卡片升级**
+**下一步（已对齐，执行中）：v0.2.1 插件侧闭环**
 
-调研结论（已核实 `dsh-tools` 类型定义，可直接采信）：
-- `ToolResultView` 卡片类型是封闭联合（generic/terminal/diff/search/read/web），插件不能发明新卡片
-- 正确路径：`execute` 返回结构化对象 `{ report, summary }` → `output.presentationMeta` 投影 summary（随 session log 持久化）→ 新增 `presentResult(args, result)` 从 `result.meta` 读回，返回 `GenericResultView`（替换标题如"信任分 68/100 (B) · AI 68% vs 人工 5%" + unicode 条形图内容）
-- 改动范围：`src/plugin/index.ts`、`src/plugin/types.ts`、`tests/plugin.test.ts`（execute 断言 string→object）；CLI 与核心管线零改动
-- 已向用户展示方案（含代码骨架），用户确认"信任分卡片"为本次升级方向后本会话结束，**尚未开始写代码**
+目标：把 CLI 的 fix/verify 能力注册为 DSH 工具（`code_coverage_fix` / `code_coverage_verify`），让用户在对话里说"帮我提高信任分"即可走完 发现→补测→验证 全链路。
 
-再往后候选：npm 发布 0.1.0（需用户注册 npm 账号 + `npm login`）、v0.3 行级归因、趋势追踪（多次运行存档对比）。
+要点：
+- 改动集中在 `src/plugin/index.ts`（注册两个新工具，复用 `core/fix.ts`、`core/history.ts`、`report/verify.ts`），核心模块零改动
+- 两个工具均按既有模式声明 `output: { schema, render, presentationMeta }` + `presentResult` 卡片（fix 卡片：补测试计划摘要；verify 卡片：闭环成功/未生效 + 信任分变化）
+- 需求详情见 `docs/PRD.md` 三A 节
+
+再往后候选（按优先级）：行级归因 × 行级 gap 交叉（防御 posthook 入场）、趋势追踪（`--trend`，history.jsonl 地基已就绪）、覆盖率回归守护（CI 模式）。
 
 ## 一、项目定位
 
