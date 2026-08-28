@@ -26,25 +26,60 @@ AI 生成的代码覆盖率反而更高——因为 AI 写代码的同时把测�
 
 ## 安装
 
+### 方式一：一键安装（推荐）
+
 ```bash
-# 全局安装
-npm install -g dsh-code-coverage
+# Windows
+git clone https://github.com/SleepEggTart/dsh-code-coverage.git
+cd dsh-code-coverage
+.\install-plugin.ps1
 
-# 或直接运行（无需安装）
-npx dsh-code-coverage
-
-# 作为项目依赖
-npm install -D dsh-code-coverage
+# Mac/Linux
+git clone https://github.com/SleepEggTart/dsh-code-coverage.git
+cd dsh-code-coverage
+chmod +x install.sh && ./install.sh
 ```
+
+### 方式二：作为 DSH 插件安装（npm）
+
+```bash
+# 安装到 DSH web profile（dsh 官方插件安装方式）
+dsh plugin --profile web add dsh-code-coverage
+
+# 重启 DSH
+dsh web
+```
+
+### 方式三：手动安装（本地开发）
+
+```bash
+git clone https://github.com/SleepEggTart/dsh-code-coverage.git
+cd dsh-code-coverage
+npm install
+npm run build
+
+# 打包并安装到 DSH web profile
+npm pack
+dsh plugin --profile web add ./dsh-code-coverage-0.1.0.tgz
+
+# 重启 DSH
+dsh web
+```
+
+> 注意：DSH 不读取 `~/.dsh/config.yml` 之类的配置文件来加载插件。
+> 插件统一通过 `dsh plugin --profile <name> add <包>` 安装到对应 profile。
 
 **前提条件**：
 - Node.js ≥ 18
 - 本机已安装 DeepSeek Harness（`~/.dsh` 目录存在）
 - 项目中存在 `package.json`
 
-## 快速开始
+## 快速开始（CLI 独立使用）
 
 ```bash
+# 安装 CLI（独立于 DSH 插件使用）
+npm install -g dsh-code-coverage
+
 # 分析当前目录
 dsh-code-coverage
 
@@ -107,8 +142,11 @@ dsh-code-coverage --top 5
 将本包安装为 DSH 插件后，Agent 在会话中可直接调用 `code_coverage_check` 工具，无需手动运行 CLI：
 
 ```bash
-# 在 DSH 中安装插件
-npm install -g dsh-code-coverage
+# 安装到 DSH web profile（不要用 npm install -g，全局安装不会进入 DSH）
+dsh plugin --profile web add dsh-code-coverage
+
+# 重启 DSH
+dsh web
 ```
 
 工具会自动读取当前会话日志进行归因，产出信任分卡片。

@@ -2,6 +2,31 @@
 
 > 交接文档。本文件是给 AI 开发会话的完整上下文，直接阅读即可开工，无需额外背景。
 
+## 〇、当前进展（2026-08-27 更新，优先阅读）
+
+**状态：v0.1.0 已完成并发布，本文档下半部分的"任务规划"均已执行完毕，仅作背景参考。**
+
+已完成：
+- 核心管线（session 归因 + c8 覆盖率 + 交叉分析 + 信任分）、CLI（终端/`--json`/`--html` 报告）、DSH 插件封装（`code_coverage_check` 工具）
+- 27/27 测试通过；真实项目验收（毕设项目 17 session：AI 68% vs 人工 5%，信任分 68/B）
+- GitHub 已发布：<https://github.com/SleepEggTart/dsh-code-coverage>（提交已压缩为单条 77bde5d）
+- Discussion #2000 showcase 回帖已发
+
+已踩坑（勿重复）：
+- DSH 工具注册**强制要求** `output: { schema, render, presentationMeta? }` 输出契约（本次修复见 `src/plugin/index.ts`）
+- vitest 3 默认 `pool=forks` 屏蔽 `NODE_V8_COVERAGE`，跑测试须加 `--pool=threads`
+- TRAE 沙箱禁止写 `C:\Users\<user>\.dsh\` 目录，同步插件 dist 到 profile 需用户在终端手动执行
+
+**下一步（已对齐，待执行）：信任分卡片升级**
+
+调研结论（已核实 `dsh-tools` 类型定义，可直接采信）：
+- `ToolResultView` 卡片类型是封闭联合（generic/terminal/diff/search/read/web），插件不能发明新卡片
+- 正确路径：`execute` 返回结构化对象 `{ report, summary }` → `output.presentationMeta` 投影 summary（随 session log 持久化）→ 新增 `presentResult(args, result)` 从 `result.meta` 读回，返回 `GenericResultView`（替换标题如"信任分 68/100 (B) · AI 68% vs 人工 5%" + unicode 条形图内容）
+- 改动范围：`src/plugin/index.ts`、`src/plugin/types.ts`、`tests/plugin.test.ts`（execute 断言 string→object）；CLI 与核心管线零改动
+- 已向用户展示方案（含代码骨架），用户确认"信任分卡片"为本次升级方向后本会话结束，**尚未开始写代码**
+
+再往后候选：npm 发布 0.1.0（需用户注册 npm 账号 + `npm login`）、v0.3 行级归因、趋势追踪（多次运行存档对比）。
+
 ## 一、项目定位
 
 为 DeepSeek Harness（DSH，"一切皆插件"的 AI Agent 运行框架，GitHub 2800+ 第三方插件）开发开源插件，完成后发布 GitHub 并去官方 Discussion #2000 回帖 showcase（官方确认「评测」方向生态空白，竞品为零）。

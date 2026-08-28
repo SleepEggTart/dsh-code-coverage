@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest'
 
-/** 从插件 output.schema 复制的精简校验（纯逻辑，无框架依赖） */
+/** 从插件 output.schema 复制的精简校验（纯逻辑，无框架依赖；支持 properties 递归类型校验） */
 function validateSchema(value: unknown, schema: Record<string, unknown>): boolean {
   if (schema.type === 'string') return typeof value === 'string'
   if (schema.type === 'number') return typeof value === 'number'
@@ -15,6 +15,13 @@ function validateSchema(value: unknown, schema: Record<string, unknown>): boolea
     const required = (schema.required as string[]) ?? []
     for (const key of required) {
       if (!(key in obj)) return false
+    }
+    // 递归校验已声明 properties 的字段类型
+    const props = (schema.properties as Record<string, Record<string, unknown>> | undefined) ?? {}
+    for (const [key, propSchema] of Object.entries(props)) {
+      if (key in obj && propSchema && typeof propSchema === 'object' && 'type' in propSchema) {
+        if (!validateSchema(obj[key], propSchema)) return false
+      }
     }
     return true
   }

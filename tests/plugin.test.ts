@@ -47,15 +47,17 @@ describe('DSH 插件', () => {
           required: ['cwd'],
         }),
         output: expect.objectContaining({
-          schema: expect.objectContaining({ type: 'string' }),
+          schema: expect.objectContaining({ type: 'object' }),
           render: expect.any(Function),
+          presentationMeta: expect.any(Function),
         }),
         execute: expect.any(Function),
+        presentResult: expect.any(Function),
       }),
     )
   })
 
-  it('工具 execute 应返回纯文本报告', async () => {
+  it('工具 execute 应返回结构化结果（报告 + 摘要）', async () => {
     const registerMock = vi.fn()
     const ctx = { tools: { register: registerMock } }
 
@@ -71,16 +73,71 @@ describe('DSH 插件', () => {
       dshRoot,
     })
 
-    // 验证返回的是纯文本（不包含 ANSI 转义码）
-    expect(typeof result).toBe('string')
-    expect(result).not.toMatch(/\x1B\[[0-9;]*m/)
-    
-    // 验证包含关键信息
-    expect(result).toContain('dsh-code-coverage')
-    expect(result).toContain('AI 代码')
-    expect(result).toContain('人工代码')
-    expect(result).toContain('信任分')
+    // 返回对象而非字符串
+    expect(typeof result).toBe('object')
+    expect(result).not.toBeNull()
+
+    // 类型断言收窄（TS 下 result 是 unknown/Promise<unknown>）
+    const r = result as { report: string; summary: Record<string, unknown> }
+
+    // report：纯文本，无 ANSI 转义码，含关键信息
+    expect(typeof r.report).toBe('string')
+    expect(r.report).not.toMatch(/\x1B\[[0-9;]*m/)
+    expect(r.report).toContain('dsh-code-coverage')
+    expect(r.report).toContain('AI 代码')
+    expect(r.report).toContain('人工代码')
+    expect(r.report).toContain('信任分')
+
+    // summary：卡片摘要字段齐全
+    expect(typeof r.summary.trustScore).toBe('number')
+    expect(['A', 'B', 'C', 'D']).toContain(r.summary.grade)
+    expect(typeof r.summary.aiCoveragePct).toBe('number')
+    expect(typeof r.summary.humanCoveragePct).toBe('number')
+    expect(typeof r.summary.sessionCount).toBe('number')
+    expect(typeof r.summary.untestedAiCount).toBe('number')
   }, 120000)
+
+  it('presentResult 应从 meta 渲染信任分卡片', () => {
+    const registerMock = vi.fn()
+    const ctx = { tools: { register: registerMock } }
+    apply(ctx)
+    const tool = registerMock.mock.calls[0][0]
+
+    const view = tool.presentResult(undefined, {
+      content: [],
+      isError: false,
+      meta: {
+        trustScore: 68,
+        grade: 'B',
+        aiCoveragePct: 68,
+        humanCoveragePct: 5,
+        aiLines: 870,
+        humanLines: 9772,
+        aiFileCount: 5,
+        sessionCount: 17,
+        untestedAiCount: 3,
+        topRiskFile: 'src/userealsendmutation.ts',
+        topRiskUncoveredLines: 250,
+      },
+    })
+
+    expect(view.card).toBe('generic')
+    expect(view.title).toContain('信任分 68/100 (B)')
+    expect(view.title).toContain('AI 68% vs 人工 5%')
+    // 条形图字符 + 高危文件提示
+    expect(view.content[0].text).toContain('█')
+    expect(view.content[0].text).toContain('userealsendmutation.ts')
+  })
+
+  it('presentResult 对无效 meta 应返回 undefined（降级为通用卡片）', () => {
+    const registerMock = vi.fn()
+    const ctx = { tools: { register: registerMock } }
+    apply(ctx)
+    const tool = registerMock.mock.calls[0][0]
+
+    const view = tool.presentResult(undefined, { content: [], isError: false, meta: 'garbage' })
+    expect(view).toBeUndefined()
+  })
 
   it('工具 execute 应处理错误情况', async () => {
     const registerMock = vi.fn()

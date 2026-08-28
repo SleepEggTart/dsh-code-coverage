@@ -27,7 +27,10 @@
     "build": "tsup",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "install:win": "powershell -ExecutionPolicy Bypass -File install-plugin.ps1",
+    "install:unix": "chmod +x install.sh && ./install.sh",
+    "postinstall": "node -e \"console.log('✅ 插件已安装，请运行 dsh web 重启 DSH')\""
   },
   "keywords": [
     "dsh",
@@ -39,8 +42,16 @@
     "attribution",
     "testing"
   ],
-  "author": "",
+  "author": "SleepEggTart",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SleepEggTart/dsh-code-coverage.git"
+  },
+  "bugs": {
+    "url": "https://github.com/SleepEggTart/dsh-code-coverage/issues"
+  },
+  "homepage": "https://github.com/SleepEggTart/dsh-code-coverage#readme",
   "engines": {
     "node": ">=18"
   },
