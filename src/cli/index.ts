@@ -3,6 +3,9 @@ import pc from 'picocolors'
 import { runPipeline } from '../pipeline.js'
 import { renderTerminalReport } from '../report/terminal.js'
 import { renderHtmlReport } from '../report/html.js'
+import { renderVerifyReport } from '../report/verify.js'
+import { buildFixPlan, renderFixPlan } from '../core/fix.js'
+import { appendHistory, buildEntry, lastEntry } from '../core/history.js'
 import path from 'node:path'
 import fs from 'node:fs'
 
@@ -19,10 +22,19 @@ cli
   .action(run)
 
 cli
-  .command('fix', '为未测 AI 文件自动补测试（v0.2 预留）')
-  .action(() => {
-    console.log(pc.yellow('⚡ coming in v0.2 — 自动为未测 AI 文件补测试并重跑验证'))
-  })
+  .command('fix', '定位高危未测 AI 文件，生成补测试计划（交给 agent 执行）')
+  .option('--cwd <dir>', '目标项目目录（默认当前目录）')
+  .option('--test-command <cmd>', '覆盖自动探测的测试命令')
+  .option('--dsh-root <dir>', 'DSH 根目录（默认 ~/.dsh），主要用于测试')
+  .option('--top <n>', '取高危未测文件前 N 个（默认 1）', { default: 1 })
+  .action(fix)
+
+cli
+  .command('verify', '重跑管线并与上次存档对比，验证补测试闭环效果')
+  .option('--cwd <dir>', '目标项目目录（默认当前目录）')
+  .option('--test-command <cmd>', '覆盖自动探测的测试命令')
+  .option('--dsh-root <dir>', 'DSH 根目录（默认 ~/.dsh），主要用于测试')
+  .action(verify)
 
 cli.help()
 cli.version('0.1.0')
@@ -84,7 +96,7 @@ async function run(dir: string | undefined, options: {
       analysis: result.analysis,
       trust: result.trust,
     })
-    
+
     try {
       fs.writeFileSync(htmlPath, htmlContent, 'utf-8')
       console.log(pc.green(`✓ HTML 报告已生成: ${htmlPath}`))
@@ -93,6 +105,77 @@ async function run(dir: string | undefined, options: {
       process.exitCode = 1
     }
   }
+
+  // 追加运行存档（verify 对比与趋势追踪的数据地基）
+  try {
+    appendHistory(projectRoot, buildEntry(result.analysis, result.trust, result.sessionCount))
+  } catch {
+    // 存档失败不阻断主流程（如目标项目只读）
+  }
+}
+
+/** fix 流程：跑管线 → 存档基线 → 生成补测试计划（终端摘要 + dsh-fix-plan.json） */
+async function fix(options: {
+  cwd?: string
+  testCommand?: string
+  dshRoot?: string
+  top?: number
+}): Promise<void> {
+  const projectRoot = path.resolve(options.cwd ?? process.cwd())
+
+  // 执行管线（fix 前存档基线，verify 据此对比）
+  const result = await runPipeline({
+    cwd: projectRoot,
+    testCommand: options.testCommand,
+    dshRoot: options.dshRoot,
+  })
+  appendHistory(projectRoot, buildEntry(result.analysis, result.trust, result.sessionCount))
+
+  // 生成补测试计划
+  const plan = buildFixPlan(result.analysis, result.trust, projectRoot, options.top ?? 1)
+  console.log(renderFixPlan(plan))
+
+  // 机器可读版写入项目根（供 agent 消费）
+  const planPath = path.join(projectRoot, 'dsh-fix-plan.json')
+  try {
+    fs.writeFileSync(planPath, JSON.stringify(plan, null, 2) + '\n', 'utf-8')
+    if (plan.targets.length > 0) {
+      console.log(pc.green(`\n✓ 计划已写入: ${planPath}`))
+    }
+  } catch (error) {
+    console.error(pc.red(`错误: 无法写入计划文件: ${error instanceof Error ? error.message : String(error)}`))
+    process.exitCode = 1
+  }
+}
+
+/** verify 流程：重跑管线 → 与上次存档对比 → 输出闭环结果 */
+async function verify(options: {
+  cwd?: string
+  testCommand?: string
+  dshRoot?: string
+}): Promise<void> {
+  const projectRoot = path.resolve(options.cwd ?? process.cwd())
+
+  // 读取基线（上次运行存档）
+  const baseline = lastEntry(projectRoot)
+  if (!baseline) {
+    console.error(pc.red('错误: 没有可对比的历史存档'))
+    console.error(pc.dim('提示: 先运行 dsh-code-coverage fix（或主命令）建立基线，补完测试后再 verify'))
+    process.exitCode = 1
+    return
+  }
+
+  // 重跑管线
+  const result = await runPipeline({
+    cwd: projectRoot,
+    testCommand: options.testCommand,
+    dshRoot: options.dshRoot,
+  })
+  const current = buildEntry(result.analysis, result.trust, result.sessionCount)
+
+  // 输出对比（存档在对比之后追加，确保基线语义正确）
+  console.log(renderVerifyReport(baseline, current))
+  appendHistory(projectRoot, current)
 }
 
 export async function main(argv: string[]): Promise<void> {

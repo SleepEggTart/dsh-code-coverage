@@ -85,6 +85,8 @@ export interface AnalyzeResult {
   aiFilesMissingCoverage: number
   /** 参与分析的文件总数 */
   totalFiles: number
+  /** AI 编写的测试文件数（不计入 AI 源码组，避免"测试覆盖自己"的语义噪音） */
+  aiTestFileCount: number
 }
 
 /** 信任分 */

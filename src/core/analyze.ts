@@ -19,9 +19,22 @@ function summarize(covs: { totalLines: number; coveredLines: number }[]): GroupS
 }
 
 /**
+ * 判断是否为测试文件：*.test.* / *.spec.* 后缀，或位于 __tests__/ 目录。
+ * AI 写的测试文件不计入 AI 源码组（执行时会覆盖自己，属预期行为，无风险语义）。
+ */
+function isTestFile(file: string): boolean {
+  const base = file.split('/').pop() ?? ''
+  return (
+    /\.(test|spec)\.[cm]?[jt]sx?$/.test(base) ||
+    file.split('/').includes('__tests__')
+  )
+}
+
+/**
  * 归因 × 覆盖率交叉分析。
  *
- * 分组规则：覆盖率报告中的文件，出现在归因结果里 → AI 组，否则 → 人工组。
+ * 分组规则：覆盖率报告中的文件，出现在归因结果里 → AI 组（测试文件除外），否则 → 人工组。
+ * AI 测试文件单独计数（aiTestFileCount），不计入 AI 源码组，避免"测试覆盖自己"的语义噪音。
  * 归因到但不在覆盖率报告中的 AI 文件单独计数（aiFilesMissingCoverage）。
  *
  * @param attribution DSH session 归因结果
@@ -32,9 +45,15 @@ export function analyze(attribution: AttributionResult, coverage: CoverageResult
   const humanCovs: { totalLines: number; coveredLines: number }[] = []
   const untested: UntestedAiFile[] = []
   let missingCoverage = 0
+  let aiTestFileCount = 0
 
   for (const [file, cov] of coverage.files) {
     if (attribution.files.has(file)) {
+      // AI 写的测试文件：单独计数，不进 AI 源码组
+      if (isTestFile(file)) {
+        aiTestFileCount++
+        continue
+      }
       aiCovs.push({ ...cov })
       // 未测 AI 文件：存在未覆盖行即入清单（v0.2 自动补测试的输入）
       if (cov.coveredLines < cov.totalLines) {
@@ -64,6 +83,7 @@ export function analyze(attribution: AttributionResult, coverage: CoverageResult
     untestedAiFiles: untested,
     aiFilesMissingCoverage: missingCoverage,
     totalFiles: coverage.files.size,
+    aiTestFileCount,
   }
 }
 

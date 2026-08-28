@@ -5,5 +5,9 @@ coverage/
 .DS_Store
 Thumbs.db
 
-# npm pack ����
+# npm pack 产物
 *.tgz
+
+# dsh-code-coverage 运行产物（历史存档与补测试计划）
+.dsh-coverage/
+dsh-fix-plan.json
