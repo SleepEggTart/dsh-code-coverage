@@ -40,6 +40,8 @@ export interface FileCoverage {
   totalLines: number
   /** 已覆盖行数 */
   coveredLines: number
+  /** 未覆盖的具体行号（升序；供行级 gap 交叉使用） */
+  uncoveredLineNumbers: number[]
 }
 
 /** 覆盖率运行结果 */
@@ -64,6 +66,12 @@ export interface GroupStats {
   coveragePct: number
 }
 
+/** 连续行区间（闭区间，如 45-80；单行时 start === end） */
+export interface LineRange {
+  start: number
+  end: number
+}
+
 /** 高危未测 AI 文件条目（v0.2 自动补测试的输入） */
 export interface UntestedAiFile {
   file: string
@@ -73,6 +81,8 @@ export interface UntestedAiFile {
   uncoveredLines: number
   /** 最后一次 AI 写入时间（epoch 毫秒），未知为 null */
   lastWriteAt: number | null
+  /** 未覆盖行区间（连续行压缩；最多前 8 个，防超大文件撑爆 JSON） */
+  uncoveredRanges: LineRange[]
 }
 
 /** 交叉分析结果 */

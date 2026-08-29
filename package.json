@@ -1,6 +1,6 @@
 {
   "name": "dsh-code-coverage",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "AI 给你写的代码，到底有多少在被测试保护着？解析 DSH session 日志归因 AI 生成文件，叠加 c8 覆盖率，产出「AI 代码 vs 人工代码」覆盖率对比、未测 AI 文件风险清单与信任分。",
   "type": "module",
   "bin": {
@@ -29,8 +29,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "install:win": "powershell -ExecutionPolicy Bypass -File install-plugin.ps1",
-    "install:unix": "chmod +x install.sh && ./install.sh",
-    "postinstall": "node -e \"console.log('✅ 插件已安装，请运行 dsh web 重启 DSH')\""
+    "install:unix": "chmod +x install.sh && ./install.sh"
   },
   "keywords": [
     "dsh",

@@ -2,7 +2,7 @@
  * fix 计划构建模块：从分析结果提取高危未测 AI 文件，生成结构化补测试指引。
  * CLI 只负责"发现 + 计划 + 验证"，测试代码的生成交给 DSH agent（吃生态协同）。
  */
-import type { AnalyzeResult, TrustScore, UntestedAiFile } from './types.js'
+import type { AnalyzeResult, LineRange, TrustScore, UntestedAiFile } from './types.js'
 
 /** 单个补测试目标 */
 export interface FixTarget {
@@ -12,12 +12,21 @@ export interface FixTarget {
   totalLines: number
   /** 未覆盖行数 */
   uncoveredLines: number
+  /** 未覆盖行区间（行级 gap 交叉结果，最多 8 个；agent 可精确定位） */
+  uncoveredRanges: LineRange[]
   /** 最后一次 AI 写入时间（epoch 毫秒），未知为 null */
   lastWriteAt: number | null
   /** 建议的测试文件路径（与源文件同目录，<name>.test.<ext> 约定） */
   suggestedTestFile: string
   /** 给 agent 的补测试指引 */
   guidance: string
+}
+
+/** 将行区间列表渲染为人类可读形式：[45-80, 120] → "第 45-80 行、第 120 行" */
+function renderRanges(ranges: LineRange[]): string {
+  return ranges
+    .map((r) => (r.start === r.end ? `第 ${r.start} 行` : `第 ${r.start}-${r.end} 行`))
+    .join('、')
 }
 
 /** fix 计划（dsh-fix-plan.json 的结构，供 agent 消费的机器可读格式） */
@@ -63,17 +72,27 @@ export function buildFixPlan(
   projectRoot: string,
   topN: number,
 ): FixPlan {
-  const targets: FixTarget[] = analysis.untestedAiFiles.slice(0, topN).map((f: UntestedAiFile) => ({
-    file: f.file,
-    totalLines: f.totalLines,
-    uncoveredLines: f.uncoveredLines,
-    lastWriteAt: f.lastWriteAt,
-    suggestedTestFile: suggestTestFile(f.file),
-    guidance:
-      `为 ${f.file} 编写单元测试到 ${suggestTestFile(f.file)}：` +
-      `该文件由 AI 生成，共 ${f.totalLines} 行可执行代码，其中 ${f.uncoveredLines} 行未被任何测试覆盖。` +
-      `优先覆盖其导出的公共函数与主要分支路径；完成后运行 dsh-code-coverage verify 验证信任分变化。`,
-  }))
+  const targets: FixTarget[] = analysis.untestedAiFiles.slice(0, topN).map((f: UntestedAiFile) => {
+    // 防御性读取：兼容无区间数据的旧格式分析结果
+    const ranges = f.uncoveredRanges ?? []
+    const rangesHint =
+      ranges.length > 0
+        ? `未覆盖的具体位置：${renderRanges(ranges)}${ranges.length >= 8 ? '（仅列前 8 个区间）' : ''}。优先为这些行所在的函数与分支编写测试用例。`
+        : ''
+    return {
+      file: f.file,
+      totalLines: f.totalLines,
+      uncoveredLines: f.uncoveredLines,
+      uncoveredRanges: ranges,
+      lastWriteAt: f.lastWriteAt,
+      suggestedTestFile: suggestTestFile(f.file),
+      guidance:
+        `为 ${f.file} 编写单元测试到 ${suggestTestFile(f.file)}：` +
+        `该文件由 AI 生成，共 ${f.totalLines} 行可执行代码，其中 ${f.uncoveredLines} 行未被任何测试覆盖。` +
+        (rangesHint ? `${rangesHint} ` : '') +
+        `优先覆盖其导出的公共函数与主要分支路径；完成后运行 dsh-code-coverage verify 验证信任分变化。`,
+    }
+  })
 
   return {
     tool: 'dsh-code-coverage',
@@ -118,6 +137,9 @@ export function renderFixPlan(plan: FixPlan): string {
     lines.push('')
     lines.push(`  ${i}. ${t.file}`)
     lines.push(`     未覆盖 ${t.uncoveredLines}/${t.totalLines} 行 · 建议测试文件: ${t.suggestedTestFile}`)
+    if (t.uncoveredRanges.length > 0) {
+      lines.push(`     未覆盖位置: ${renderRanges(t.uncoveredRanges)}`)
+    }
   }
   lines.push('')
   lines.push('  → 完整指引已写入 dsh-fix-plan.json，交给 agent 按计划补测试')

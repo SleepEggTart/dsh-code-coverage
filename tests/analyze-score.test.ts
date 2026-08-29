@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { analyze } from '../src/core/analyze.js'
 import { computeTrustScore } from '../src/core/score.js'
+import { parseCoverageFinal } from '../src/core/coverage/c8-runner.js'
 import type { AttributionResult, CoverageResult } from '../src/core/types.js'
 
 function mkAttribution(files: string[]): AttributionResult {
@@ -13,12 +14,14 @@ function mkAttribution(files: string[]): AttributionResult {
   }
 }
 
-function mkCoverage(entries: [file: string, total: number, covered: number][]): CoverageResult {
+function mkCoverage(
+  entries: [file: string, total: number, covered: number, uncoveredLineNumbers?: number[]][],
+): CoverageResult {
   return {
     files: new Map(
-      entries.map(([file, totalLines, coveredLines]) => [
+      entries.map(([file, totalLines, coveredLines, uncoveredLineNumbers]) => [
         file,
-        { file, totalLines, coveredLines },
+        { file, totalLines, coveredLines, uncoveredLineNumbers: uncoveredLineNumbers ?? [] },
       ]),
     ),
     testCommand: 'fake',
@@ -54,6 +57,31 @@ describe('analyze 交叉分析', () => {
     )
     expect(result.untestedAiFiles.map((f) => f.file)).toEqual(['b.js', 'c.js'])
     expect(result.untestedAiFiles[0]).toMatchObject({ uncoveredLines: 80, lastWriteAt: 100 })
+  })
+
+  it('未覆盖行号压缩为连续区间（单行与跨行混合）', () => {
+    const result = analyze(
+      mkAttribution(['a.js']),
+      // 未覆盖行：45、46、47（连续）+ 120（单行）
+      mkCoverage([['a.js', 100, 96, [45, 46, 47, 120]]]),
+    )
+    expect(result.untestedAiFiles[0].uncoveredRanges).toEqual([
+      { start: 45, end: 47 },
+      { start: 120, end: 120 },
+    ])
+  })
+
+  it('未覆盖区间最多保留前 8 个（防超大文件撑爆 JSON）', () => {
+    // 构造 10 个互不相邻的未覆盖行（每个成独立单行区间）
+    const lines = Array.from({ length: 10 }, (_, i) => i * 2 + 1)
+    const result = analyze(
+      mkAttribution(['a.js']),
+      mkCoverage([['a.js', 100, 100 - lines.length, lines]]),
+    )
+    const ranges = result.untestedAiFiles[0].uncoveredRanges
+    expect(ranges).toHaveLength(8)
+    expect(ranges[0]).toEqual({ start: 1, end: 1 })
+    expect(ranges[7]).toEqual({ start: 15, end: 15 })
   })
 
   it('归因到但不在覆盖率报告中的文件单独计数', () => {
@@ -166,5 +194,33 @@ describe('analyze 更多边界场景', () => {
       mkCoverage([['shared.js', 100, 50]]),
     )
     expect(result.untestedAiFiles[0].lastWriteAt).toBe(500)
+  })
+})
+
+describe('parseCoverageFinal 行级 gap 数据推导', () => {
+  /** 构造最小 istanbul coverage-final.json：两个语句，一个命中一个未命中 */
+  function mkFinalJson(): string {
+    return JSON.stringify({
+      '/proj/src/a.js': {
+        // 语句 0：第 10-12 行，命中 2 次（已覆盖）
+        // 语句 1：第 20 行，命中 0 次（未覆盖）
+        // 语句 2：第 30-32 行，命中 0 次（未覆盖）
+        statementMap: {
+          0: { start: { line: 10 }, end: { line: 12 } },
+          1: { start: { line: 20 }, end: { line: 20 } },
+          2: { start: { line: 30 }, end: { line: 32 } },
+        },
+        s: { 0: 2, 1: 0, 2: 0 },
+      },
+    })
+  }
+
+  it('从 statementMap 推导未覆盖的具体行号（升序）', () => {
+    const files = parseCoverageFinal(mkFinalJson(), '/proj')
+    const cov = files.get('src/a.js')
+    expect(cov).toBeDefined()
+    expect(cov!.totalLines).toBe(7)          // 10-12（3 行）+ 20（1 行）+ 30-32（3 行）
+    expect(cov!.coveredLines).toBe(3)        // 10-12
+    expect(cov!.uncoveredLineNumbers).toEqual([20, 30, 31, 32])
   })
 })

@@ -41,8 +41,23 @@ const analysisFixture = {
   ai: { fileCount: 2, totalLines: 200, coveredLines: 50, coveragePct: 25 },
   human: { fileCount: 1, totalLines: 100, coveredLines: 100, coveragePct: 100 },
   untestedAiFiles: [
-    { file: 'src/b.js', totalLines: 80, uncoveredLines: 80, lastWriteAt: 100 },
-    { file: 'src/c.js', totalLines: 30, uncoveredLines: 20, lastWriteAt: null },
+    {
+      file: 'src/b.js',
+      totalLines: 80,
+      uncoveredLines: 80,
+      lastWriteAt: 100,
+      uncoveredRanges: [{ start: 45, end: 80 }],
+    },
+    {
+      file: 'src/c.js',
+      totalLines: 30,
+      uncoveredLines: 20,
+      lastWriteAt: null,
+      uncoveredRanges: [
+        { start: 3, end: 3 },
+        { start: 10, end: 12 },
+      ],
+    },
   ],
   aiFilesMissingCoverage: 0,
   totalFiles: 3,
@@ -123,6 +138,20 @@ describe('fix 计划构建', () => {
     const plan = buildFixPlan(analysisFixture, trustFixture, '/proj', 1)
     expect(plan.targets[0].guidance).toContain('src/b.test.js')
     expect(plan.targets[0].guidance).toContain('80')
+  })
+
+  it('guidance 含未覆盖行区间的精确指引（行级 gap 交叉）', () => {
+    const plan = buildFixPlan(analysisFixture, trustFixture, '/proj', 2)
+    // 区间透传到 FixTarget
+    expect(plan.targets[0].uncoveredRanges).toEqual([{ start: 45, end: 80 }])
+    // guidance 渲染为人类可读形式
+    expect(plan.targets[0].guidance).toContain('第 45-80 行')
+    expect(plan.targets[1].guidance).toContain('第 3 行')
+    expect(plan.targets[1].guidance).toContain('第 10-12 行')
+    // 终端渲染同步展示未覆盖位置
+    const out = renderFixPlan(plan)
+    expect(out).toContain('未覆盖位置')
+    expect(out).toContain('第 45-80 行')
   })
 
   it('无未测文件时 targets 为空且 nextStep 说明无需修复', () => {

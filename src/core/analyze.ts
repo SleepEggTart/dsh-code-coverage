@@ -3,8 +3,33 @@ import type {
   AttributionResult,
   CoverageResult,
   GroupStats,
+  LineRange,
   UntestedAiFile,
 } from './types.js'
+
+/** 行级 gap 区间上限：防超大文件的行号列表撑爆 fix 计划 JSON */
+const MAX_UNCOVERED_RANGES = 8
+
+/** 将升序行号数组压缩为连续行区间（闭区间），最多保留前 MAX_UNCOVERED_RANGES 个 */
+function toRanges(lineNumbers: number[]): LineRange[] {
+  const ranges: LineRange[] = []
+  let start = -1
+  let prev = -1
+  for (const line of lineNumbers) {
+    if (start === -1) {
+      start = line
+    } else if (line !== prev + 1) {
+      ranges.push({ start, end: prev })
+      if (ranges.length >= MAX_UNCOVERED_RANGES) return ranges
+      start = line
+    }
+    prev = line
+  }
+  if (start !== -1 && ranges.length < MAX_UNCOVERED_RANGES) {
+    ranges.push({ start, end: prev })
+  }
+  return ranges
+}
 
 /** 汇总一组文件的行级统计 */
 function summarize(covs: { totalLines: number; coveredLines: number }[]): GroupStats {
@@ -62,6 +87,7 @@ export function analyze(attribution: AttributionResult, coverage: CoverageResult
           totalLines: cov.totalLines,
           uncoveredLines: cov.totalLines - cov.coveredLines,
           lastWriteAt: lastWriteTime(attribution, file),
+          uncoveredRanges: toRanges(cov.uncoveredLineNumbers ?? []),
         })
       }
     } else {
