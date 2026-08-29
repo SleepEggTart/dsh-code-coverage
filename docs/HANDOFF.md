@@ -2,16 +2,19 @@
 
 > 交接文档。本文件是给 AI 开发会话的完整上下文，直接阅读即可开工，无需额外背景。
 
-## 〇、当前进展（2026-08-28 更新，优先阅读）
+## 〇、当前进展（2026-08-29 更新，优先阅读）
 
-**状态：v0.2 已完成并推送 GitHub；正在进行 v0.2.1「插件侧闭环」。本文档下半部分的"任务规划"均已执行完毕，仅作背景参考。**
+**状态：npm 包 v0.1.1 已推送 GitHub（commit 55d78c3），profile 安装验证通过。本文档下半部分的"任务规划"均已执行完毕，仅作背景参考。**
+
+**版本口径说明**：npm 包版本（0.1.0 / 0.1.1）与本文件早期使用的功能里程碑代号（v0.2 / v0.2.1）是两套编号——里程碑"v0.2"对应包版本 0.1.0 后期的 CLI 闭环，"v0.2.1"对应插件侧闭环。下文统一以 npm 包版本 + 功能描述表述，避免歧义。
 
 已完成：
 - **v0.1.0**：核心管线（session 归因 + c8 覆盖率 + 交叉分析 + 信任分）、CLI（终端/`--json`/`--html`）、DSH 插件（`code_coverage_check`）；真实项目验收（毕设 17 session：AI 68% vs 人工 5%，信任分 68/B）；Discussion #2000 回帖
 - **信任分卡片升级（08-27）**：execute 返回 `{ report, summary }`，presentationMeta 持久化，presentResult 渲染 GenericResultView（标题 + unicode 条形图）
-- **v0.2 闭环（08-28）**：CLI `fix`（高危未测 AI 文件 → `dsh-fix-plan.json` 补测试计划）/ `verify`（与上次存档对比 Δ + 闭环结论）；运行存档 `.dsh-coverage/history.jsonl`；analyze 测试文件分离统计（`aiTestFileCount`）
-- 71/71 测试通过；全部已推送 GitHub（master）
-- npm 发布暂缓（用户觉得流程繁琐），安装走 GitHub clone + install-plugin.ps1
+- **CLI 闭环（08-28，commit 99923bd）**：CLI `fix`（高危未测 AI 文件 → `dsh-fix-plan.json` 补测试计划）/ `verify`（与上次存档对比 Δ + 闭环结论）；运行存档 `.dsh-coverage/history.jsonl`（已 gitignore）；analyze 测试文件分离统计（`aiTestFileCount`）
+- **插件侧闭环（08-28，commit f081c49）**：DSH 插件注册全部 3 个工具 `code_coverage_check` / `code_coverage_fix` / `code_coverage_verify`，对话内说"帮我提高信任分"即可走完 发现→补测→验证 全链路
+- **v0.1.1 行级归因 × 行级 gap 交叉（08-29，commit 55d78c3）**：c8 statementMap → FileCoverage.uncoveredLineNumbers（升序）→ 压缩连续行为闭区间（上限 8 个防撑爆 JSON）→ FixTarget.uncoveredRanges + guidance"第 X-Y 行"精确指引；核心代码对旧格式分析结果防御性读取（`f.uncoveredRanges ?? []`），插件端拿旧缓存不崩溃；同时修复 postinstall 阻断插件登记事故（见下）
+- 测试全量通过；npm 发布暂缓（流程繁琐），分发走 GitHub clone + install-plugin.ps1 或 tgz + `dsh plugin add`
 
 已踩坑（勿重复）：
 - DSH 工具注册**强制要求** `output: { schema, render, presentationMeta? }` 输出契约
@@ -19,17 +22,19 @@
 - TRAE 沙箱禁止写 `C:\Users\<user>\.dsh\` 目录，同步插件 dist 到 profile 需用户在终端手动执行
 - cac 子命令（无位置参数的）action 签名不能带 `dir` 形参，否则 options 错位 crash
 - PowerShell 终端里 heredoc（`<<'EOF'`）不可用，git commit 多行信息用多个 `-m`
+- **禁止在 package.json 声明 lifecycle scripts（postinstall 等）**：pnpm ≥10 默认拦截且非零退出，dsh 的 reconcilePlugins 只在退出码 0 时运行——一个插件的问题会阻断同 profile 所有后续插件自动登记（v0.1.0 真实事故，v0.1.1 已修复）
+- pnpm `file:` 路径依赖按路径记录进 lockfile：同路径同版本号的 tgz 更新内容后 pnpm 判定无变化直接复用旧缓存（added 0）不重新解包——发本地包必须升版本号（新文件名）才能触发重装
+- 修复 profile 里的坏插件流程：`dsh plugin remove` 清 lockfile 记录 → 升版本重新 pack → `dsh plugin add 新文件名.tgz`
+- DSH 工具注册在会话创建时固定：同步新 dist 后必须新开会话才生效，旧会话看不到新工具
+- agent 补测后不会主动调 verify：check 工具报告末尾检测到存档时需显式引导调用 `code_coverage_verify`
+- vitest 并行测试竞争：e2e CLI 测试会写运行存档到共享 fixture，与 plugin 测试的"无存档"断言冲突——"单独跑全过、全量跑失败"通常是这个问题；根治方案 = fixture 临时副本 + 为副本生成专属 fake-dsh（归因按项目路径匹配 session）
+- HTML 报告渲染器直接输出原始 coveragePct，不做四舍五入（写断言注意）
+- dsh web 会话里的 agent 会自己写测试文件留在工作区（plugin-quick/plugin-unit/report/pipeline.test.ts）：发现后应修复过时断言而非删除（共存原则）
+- 用户终端可能是 cmd.exe（`#` 注释行会报"不是内部或外部命令"），给命令时不要带注释行；npm pack 偶发被沙箱拦存放临时文件，单独重试即可
 
-**下一步（已对齐，执行中）：v0.2.1 插件侧闭环**
+**下一步（未开工）：趋势追踪**——`history.jsonl` 数据变现（`--trend`），存档地基已就绪。
 
-目标：把 CLI 的 fix/verify 能力注册为 DSH 工具（`code_coverage_fix` / `code_coverage_verify`），让用户在对话里说"帮我提高信任分"即可走完 发现→补测→验证 全链路。
-
-要点：
-- 改动集中在 `src/plugin/index.ts`（注册两个新工具，复用 `core/fix.ts`、`core/history.ts`、`report/verify.ts`），核心模块零改动
-- 两个工具均按既有模式声明 `output: { schema, render, presentationMeta }` + `presentResult` 卡片（fix 卡片：补测试计划摘要；verify 卡片：闭环成功/未生效 + 信任分变化）
-- 需求详情见 `docs/PRD.md` 三A 节
-
-再往后候选（按优先级）：行级归因 × 行级 gap 交叉（防御 posthook 入场）、趋势追踪（`--trend`，history.jsonl 地基已就绪）、覆盖率回归守护（CI 模式）。
+战略备忘：护城河 = DSH session 日志归因 × 覆盖率 × 行动闭环（竞品均只占单点）。已放弃方向：AI 贡献统计（ai-credit/ai-stats 已卷）、纯覆盖率解析增强（dsh-test-coverage 已占位），不要再投入。
 
 ## 一、项目定位
 
@@ -97,11 +102,9 @@
 - `scripts/spike-session.mjs`：解压单个 session 并统计事件类型
 - `scripts/scan-tools.mjs`：遍历全部 session 统计工具调用（工具名字段为 `data.name`）
 - `scripts/find-sre.mjs`：查找 `str_replace_editor` 调用样例（进行中/已执行，若已拿到样例请直接采用其结论）
-- `docs/`：归档目录
-  - `conversation-summary.md`：8 天方向决策史（dsh-wrapped → dsh-code-coverage），背景参考
-  - `dsh-dev-wrapped-prompt.md`：已放弃方向的旧提示词，仅存档，**不要执行**
+- `docs/`：仅存本 HANDOFF 与 `PRD.md`（需求文档）；早期对话历史总结、已放弃方向提示词等归档文件已于 08-29 清理删除，如需查阅走 git 历史
 
-先读这几个脚本，解压/遍历逻辑直接复用。
+注：第三节描述的是交接时（08-26）的初始状态，spike 结论均已吸收进 `src/core/`，脚本仅作参考。
 
 ## 四、架构（已定，按此搭建）
 
