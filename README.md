@@ -58,9 +58,9 @@ cd dsh-code-coverage
 npm install
 npm run build
 
-# 打包并安装到 DSH web profile
+# 打包并安装到 DSH web profile（版本号以 npm pack 实际输出为准）
 npm pack
-dsh plugin --profile web add ./dsh-code-coverage-0.1.0.tgz
+dsh plugin --profile web add ./dsh-code-coverage-0.1.1.tgz
 
 # 重启 DSH
 dsh web
@@ -97,6 +97,12 @@ dsh-code-coverage --html report.html
 
 # 限制"高危未测文件"显示条数
 dsh-code-coverage --top 5
+
+# 定位高危未测 AI 文件，生成补测试计划（写入 dsh-fix-plan.json）
+dsh-code-coverage fix --top 3
+
+# 按计划补完测试后，与上次存档对比验证提升效果
+dsh-code-coverage verify
 ```
 
 ### 参数说明
@@ -199,7 +205,8 @@ dsh web
 | 版本 | 状态 | 说明 |
 |------|------|------|
 | **v0.1** | ✅ 已发布 | 文件级归因、c8 覆盖率叠加、信任分、终端 + JSON + HTML 输出 |
-| **v0.2** | 计划中 | `dsh-code-coverage fix` — 自动为未测 AI 文件补测试，然后重跑验证 |
+| **v0.1.1** | ✅ 已发布 | `fix` / `verify` 补测试闭环（插件三工具 + CLI 子命令）、行级 gap 精确指引（补测计划定位到"第 X-Y 行"） |
+| **v0.2** | 计划中 | 趋势追踪 — 基于 `.dsh-coverage/history.jsonl` 运行存档展示覆盖率与信任分变化趋势 |
 | **v0.3** | 计划中 | 行级归因（当前仅支持文件级） |
 
 ## 开发

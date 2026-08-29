@@ -1,5 +1,7 @@
 import { cac } from 'cac'
 import pc from 'picocolors'
+// 版本号从 package.json 读取（tsup 构建时内联），避免与实际发布版本漂移
+import pkg from '../../package.json' with { type: 'json' }
 import { runPipeline } from '../pipeline.js'
 import { renderTerminalReport } from '../report/terminal.js'
 import { renderHtmlReport } from '../report/html.js'
@@ -37,7 +39,7 @@ cli
   .action(verify)
 
 cli.help()
-cli.version('0.1.0')
+cli.version(pkg.version)
 
 /** 主流程：归因 → 覆盖率 → 交叉分析 → 信任分 → 报告 */
 async function run(dir: string | undefined, options: {
