@@ -117,6 +117,7 @@ export function toRelativeKey(projectRoot: string, absPath: string): string | nu
   } catch {
     return null
   }
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null
+  // 仅当 rel 是 ".." 本身或以 "../" 开头（真正的上级目录）才算项目外；"..foo" 这类文件名不算
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null
   return rel.split(path.sep).join('/').toLowerCase()
 }

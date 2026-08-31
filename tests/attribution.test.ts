@@ -8,36 +8,42 @@ import { makeFakeDsh } from './helpers/fake-dsh.js'
 const fixturesDir = path.dirname(fileURLToPath(import.meta.url))
 
 describe('toRelativeKey 路径归一化', () => {
+  // 用当前平台真实路径构造，避免 CI（Linux）上 path.resolve('C:', ...) 解析成 cwd 子路径导致测试输入失效
+  const isWin = process.platform === 'win32'
+  // 平台原生分隔符构造：Windows 用盘符反斜杠，Linux/macOS 用根路径正斜杠
+  const root = isWin ? 'C:\\proj' : '/proj'
+  const join = (...parts: string[]) => (isWin ? parts.join('\\') : parts.join('/'))
+  const outside = isWin ? 'C:\\other' : '/other'
+
   it('绝对路径 → 项目根相对小写正斜杠', () => {
-    const root = path.resolve('C:', 'proj')
-    expect(toRelativeKey(root, 'C:\\proj\\src\\Foo.JS')).toBe('src/foo.js')
+    expect(toRelativeKey(root, join(root, 'src', 'Foo.JS'))).toBe('src/foo.js')
   })
   it('项目外路径返回 null', () => {
-    const root = path.resolve('C:', 'proj')
-    expect(toRelativeKey(root, 'C:\\other\\x.js')).toBeNull()
+    expect(toRelativeKey(root, join(outside, 'x.js'))).toBeNull()
   })
   it('项目根本身返回 null', () => {
-    const root = path.resolve('C:', 'proj')
     expect(toRelativeKey(root, root)).toBeNull()
   })
   it('子目录深层嵌套路径正确归一化', () => {
-    const root = path.resolve('C:', 'proj')
-    expect(toRelativeKey(root, 'C:\\proj\\src\\components\\ui\\Button.TSX')).toBe('src/components/ui/button.tsx')
+    expect(toRelativeKey(root, join(root, 'src', 'components', 'ui', 'Button.TSX'))).toBe(
+      'src/components/ui/button.tsx',
+    )
   })
   it('空路径返回 null', () => {
-    const root = path.resolve('C:', 'proj')
     expect(toRelativeKey(root, '')).toBeNull()
   })
-  it('相对路径（无盘符）在 Windows 上可能被解析为项目内或外，不崩溃', () => {
-    const root = path.resolve('C:', 'proj')
+  it('相对路径（无盘符/无根）可能被解析为项目内或外，不崩溃', () => {
     // 不应抛异常
-    const result = toRelativeKey(root, 'relative\\path\\x.js')
+    const result = toRelativeKey(root, join('relative', 'path', 'x.js'))
     expect(result === null || typeof result === 'string').toBe(true)
   })
   it('路径分隔符统一为正斜杠', () => {
-    const root = path.resolve('C:', 'proj')
-    const result = toRelativeKey(root, 'C:\\proj\\a\\b\\c.ts')
+    const result = toRelativeKey(root, join(root, 'a', 'b', 'c.ts'))
     expect(result).not.toContain('\\')
+  })
+  it('.. 开头的文件名（如 ..foo）不被误判为项目外', () => {
+    // rel.startsWith('..') 会把 ..foo.js 误判为项目外，正确判断应基于路径段
+    expect(toRelativeKey(root, join(root, '..foo.js'))).toBe('..foo.js')
   })
 })
 
