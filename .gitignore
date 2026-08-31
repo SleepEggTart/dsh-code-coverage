@@ -1,6 +1,8 @@
 node_modules/
 dist/
+# c8 运行产物目录（根目录 coverage/），但源码 src/core/coverage/ 必须提交
 coverage/
+!src/core/coverage/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
