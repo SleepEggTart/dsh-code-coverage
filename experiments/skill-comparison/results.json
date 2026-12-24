@@ -1,0 +1,701 @@
+{
+  "experiment": {
+    "node": "v24.19.0",
+    "dsh": "0.1.2-rc.1",
+    "skill": "check-turn",
+    "matrix": [
+      {
+        "name": "clean",
+        "expected": [
+          6
+        ],
+        "git": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "skill": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "plugin": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "prepared": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "log": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        }
+      },
+      {
+        "name": "mixed",
+        "expected": [
+          6
+        ],
+        "git": {
+          "scope": [
+            3,
+            6,
+            9
+          ],
+          "missing": [
+            3,
+            6,
+            9
+          ]
+        },
+        "skill": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "plugin": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "prepared": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "log": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        }
+      },
+      {
+        "name": "prior",
+        "expected": [
+          6
+        ],
+        "git": {
+          "scope": [
+            3,
+            6
+          ],
+          "missing": [
+            3,
+            6
+          ]
+        },
+        "skill": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "plugin": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "prepared": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "log": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        }
+      },
+      {
+        "name": "parallel",
+        "expected": [
+          6
+        ],
+        "git": {
+          "scope": [
+            6,
+            9
+          ],
+          "missing": [
+            6,
+            9
+          ]
+        },
+        "skill": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "plugin": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "prepared": {
+          "scope": [
+            6,
+            9
+          ],
+          "missing": [
+            6,
+            9
+          ]
+        },
+        "log": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        }
+      },
+      {
+        "name": "failed-edit",
+        "expected": [
+          6
+        ],
+        "git": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "skill": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "plugin": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "prepared": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "log": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        }
+      },
+      {
+        "name": "two-edits",
+        "expected": [
+          6
+        ],
+        "git": {
+          "scope": [
+            3,
+            6,
+            9
+          ],
+          "missing": [
+            3,
+            6,
+            9
+          ]
+        },
+        "skill": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "plugin": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "prepared": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "log": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        }
+      },
+      {
+        "name": "duplicate",
+        "expected": [
+          6
+        ],
+        "git": {
+          "scope": [
+            3,
+            6,
+            9
+          ],
+          "missing": [
+            3,
+            6,
+            9
+          ]
+        },
+        "skill": "unknown",
+        "plugin": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "prepared": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "log": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        }
+      },
+      {
+        "name": "lost-context",
+        "expected": [
+          6
+        ],
+        "git": {
+          "scope": [
+            3,
+            6,
+            9
+          ],
+          "missing": [
+            3,
+            6,
+            9
+          ]
+        },
+        "skill": "unknown",
+        "plugin": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "prepared": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "log": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        }
+      },
+      {
+        "name": "overwrite-zero",
+        "expected": [
+          6
+        ],
+        "git": {
+          "scope": [
+            3,
+            6,
+            9
+          ],
+          "missing": [
+            3,
+            6,
+            9
+          ]
+        },
+        "skill": "unknown",
+        "plugin": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "prepared": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        },
+        "log": {
+          "scope": [
+            6
+          ],
+          "missing": [
+            6
+          ]
+        }
+      },
+      {
+        "name": "overwrite-negative",
+        "expected": [
+          3
+        ],
+        "git": {
+          "scope": [
+            3,
+            6,
+            9
+          ],
+          "missing": [
+            3,
+            6,
+            9
+          ]
+        },
+        "skill": "unknown",
+        "plugin": {
+          "scope": [
+            3
+          ],
+          "missing": [
+            3
+          ]
+        },
+        "prepared": {
+          "scope": [
+            3
+          ],
+          "missing": [
+            3
+          ]
+        },
+        "log": {
+          "scope": [
+            3
+          ],
+          "missing": [
+            3
+          ]
+        }
+      }
+    ],
+    "recheck": [
+      {
+        "name": "unrelated",
+        "skill": [
+          6
+        ],
+        "plugin": [
+          6
+        ],
+        "prepared": [
+          6
+        ],
+        "log": [
+          6
+        ]
+      },
+      {
+        "name": "broken",
+        "skill": "failed",
+        "plugin": "failed",
+        "prepared": "failed",
+        "log": "failed"
+      },
+      {
+        "name": "fixed",
+        "skill": [],
+        "plugin": [],
+        "prepared": [],
+        "log": []
+      },
+      {
+        "name": "drift",
+        "skill": "stale",
+        "plugin": "stale",
+        "prepared": "stale",
+        "log": "stale"
+      }
+    ],
+    "external": {
+      "plugin": "unknown",
+      "skill": {
+        "scope": [
+          6
+        ],
+        "missing": [
+          6
+        ]
+      },
+      "log": "unknown"
+    },
+    "moved": {
+      "plugin": "stale",
+      "skill": {
+        "scope": [
+          9
+        ],
+        "missing": [
+          9
+        ]
+      },
+      "log": "unknown"
+    },
+    "outside": {
+      "plugin": "stale",
+      "skill": {
+        "scope": [
+          6
+        ],
+        "missing": [
+          6
+        ]
+      },
+      "log": {
+        "scope": [
+          6
+        ],
+        "missing": [
+          6
+        ]
+      }
+    },
+    "partial": {
+      "plugin": {
+        "scope": [
+          6,
+          9
+        ],
+        "missing": [
+          9
+        ]
+      },
+      "skill": {
+        "scope": [
+          6,
+          9
+        ],
+        "missing": [
+          9
+        ]
+      },
+      "log": {
+        "scope": [
+          6,
+          9
+        ],
+        "missing": [
+          9
+        ]
+      }
+    },
+    "repeated": {
+      "plugin": {
+        "scope": [
+          18
+        ],
+        "missing": [
+          18
+        ]
+      },
+      "skill": "unknown",
+      "log": "unknown"
+    },
+    "current": {
+      "before": 50,
+      "after": 83,
+      "fileImproved": true,
+      "stillMissing": [
+        6
+      ]
+    },
+    "stats": {
+      "git": {
+        "exact": 2,
+        "unknown": 0,
+        "wrong": 8,
+        "medianMs": 492
+      },
+      "skill": {
+        "exact": 6,
+        "unknown": 4,
+        "wrong": 0,
+        "medianMs": 514
+      },
+      "plugin": {
+        "exact": 10,
+        "unknown": 0,
+        "wrong": 0,
+        "medianMs": 495
+      },
+      "prepared": {
+        "exact": 9,
+        "unknown": 0,
+        "wrong": 1,
+        "medianMs": 487
+      },
+      "log": {
+        "exact": 10,
+        "unknown": 0,
+        "wrong": 0,
+        "medianMs": 597
+      }
+    },
+    "durations": [
+      {
+        "name": "clean",
+        "git": 582,
+        "skill": 569,
+        "log": 671,
+        "plugin": 517,
+        "prepared": 461
+      },
+      {
+        "name": "mixed",
+        "skill": 485,
+        "log": 474,
+        "plugin": 492,
+        "prepared": 522,
+        "git": 515
+      },
+      {
+        "name": "prior",
+        "log": 563,
+        "plugin": 455,
+        "prepared": 486,
+        "git": 465,
+        "skill": 468
+      },
+      {
+        "name": "parallel",
+        "plugin": 478,
+        "prepared": 449,
+        "git": 456,
+        "skill": 493,
+        "log": 670
+      },
+      {
+        "name": "failed-edit",
+        "prepared": 863,
+        "git": 674,
+        "skill": 534,
+        "log": 482,
+        "plugin": 497
+      },
+      {
+        "name": "two-edits",
+        "git": 468,
+        "skill": 535,
+        "log": 630,
+        "plugin": 544,
+        "prepared": 487
+      }
+    ]
+  },
+  "sample": {
+    "target": {
+      "file": "price.js",
+      "lines": [
+        6
+      ],
+      "digest": "999acfefbcc0178c1c63869c2913f29a0d18e258e162fc3081a8b926944975b6"
+    }
+  },
+  "official": {
+    "version": "0.3.0-rc.4",
+    "eventKeys": [
+      "turn"
+    ],
+    "added": 1,
+    "deleted": 1,
+    "disposed": true
+  }
+}

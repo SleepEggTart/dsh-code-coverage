@@ -1,8 +1,33 @@
 # 开发任务：dsh-code-coverage —— DSH 生态的「AI 代码信任验证」插件
 
-> 交接文档。本文件是给 AI 开发会话的完整上下文，直接阅读即可开工，无需额外背景。
+## 研究结束（2026-12-24）
 
-## 〇、当前进展（2026-08-29 更新，优先阅读）
+本分支保留 P0、P1 和[对照实验](../experiments/skill-comparison/README.md)，未发布新版本。单轮检查停止产品化，不再按原 [PRD](PRD.md) 推进 P2–P6。下方 8 月的发布记录、市场判断、任务清单与版本编号仅作历史参考。
+
+### P0　失败执行与无数据
+
+- CLI 与插件共用 `runPipeline`。覆盖率采集先核对测试退出结果，再读取独立临时目录中的报告。全零报告还会核对原始 V8 记录，防止 `--all` 在没有采集结果时制造零覆盖。
+- 运行失败、无命令、无有效报告或无可统计的 AI 源码会中止。部分数据只能说明已统计文件的情况。空目标需要可统计行全部命中且没有缺失文件。计划和存档规则见 [README](../README.md#如何判断结果有效)。
+- 回归入口为 `tests/failed-runs.test.ts`。在临时项目使用真实 c8 和合成会话日志，同时测试插件工具与构建后的 CLI。先构建再运行测试。
+
+### P1　DSH 事件验证
+
+在本机 DSH `0.1.2-rc.1` 上运行 [事件探针](../scripts/probe-dsh-events.mjs)。构建后执行 `node scripts/probe-dsh-events.mjs <DSH包目录>`。真实 Cordis 加载插件并注册三个工具，真实会话、工具派发和本地文件后端执行了 6 次 write/edit，其中 1 次按预期失败。两个会话共用目录，交错执行 3 个轮次。
+
+| 观察点 | 已验证的行为 |
+|---|---|
+| `session/event` | 通过会话 ID、`turn/start` 和 `turn/end` 的 `data.turn` 区分同号轮次 |
+| `tools/result` | `exec.agent.session.id` 与会话事件对应，`session.header.cwd` 指向测试目录 |
+| 成功的文件操作 | 新建文件有 `operation=create`，编辑可读到 `value.path/before/after`，同文件后续编辑的前值对应前次后值 |
+| 失败的编辑 | `result.isError` 为真且无有效 `value`，不能当作写入 |
+
+边界由脚本手动发送，Agent 替身只携带会话。探针不调用模型、不加载用户配置或真实会话，未验证 Web 对话、其他宿主版本和 `apply_patch`。探针的监听器尚未接入生产插件。
+
+### 原 P2 方案（仅保留实验原型）
+
+按会话 ID 跟踪轮次，仅保留最近一个已完成且有文件变化的轮次。处理过程中只在本机内存短暂使用源码，结束后只留必要路径、行号和版本摘要。仅凭 `before=null` 不能推断为新建，大文件覆盖也可能缺少前值。缺少可信快照、重启、外部修改或无法还原的操作需提示范围不可用，不得回退到整个项目。监听阶段不触发测试。
+
+## 〇、历史进展（2026-08-29）
 
 **状态：npm 包 v0.1.1 已推送 GitHub（commit 55d78c3），profile 安装验证通过。本文档下半部分的"任务规划"均已执行完毕，仅作背景参考。**
 
@@ -13,7 +38,7 @@
 - **信任分卡片升级（08-27）**：execute 返回 `{ report, summary }`，presentationMeta 持久化，presentResult 渲染 GenericResultView（标题 + unicode 条形图）
 - **CLI 闭环（08-28，commit 99923bd）**：CLI `fix`（高危未测 AI 文件 → `dsh-fix-plan.json` 补测试计划）/ `verify`（与上次存档对比 Δ + 闭环结论）；运行存档 `.dsh-coverage/history.jsonl`（已 gitignore）；analyze 测试文件分离统计（`aiTestFileCount`）
 - **插件侧闭环（08-28，commit f081c49）**：DSH 插件注册全部 3 个工具 `code_coverage_check` / `code_coverage_fix` / `code_coverage_verify`，对话内说"帮我提高信任分"即可走完 发现→补测→验证 全链路
-- **v0.1.1 行级归因 × 行级 gap 交叉（08-29，commit 55d78c3）**：c8 statementMap → FileCoverage.uncoveredLineNumbers（升序）→ 压缩连续行为闭区间（上限 8 个防撑爆 JSON）→ FixTarget.uncoveredRanges + guidance"第 X-Y 行"精确指引；核心代码对旧格式分析结果防御性读取（`f.uncoveredRanges ?? []`），插件端拿旧缓存不崩溃；同时修复 postinstall 阻断插件登记事故（见下）
+- **v0.1.1 文件级归因与未覆盖行区间（08-29，commit 55d78c3）**。从 c8 statementMap 推导未覆盖行号，补测指引展示前 8 个连续区间。兼容旧格式分析结果，同时修复 postinstall 阻断插件登记的问题。
 - 测试全量通过；npm 发布暂缓（流程繁琐），分发走 GitHub clone + install-plugin.ps1 或 tgz + `dsh plugin add`
 
 已踩坑（勿重复）：
@@ -32,17 +57,11 @@
 - dsh web 会话里的 agent 会自己写测试文件留在工作区（plugin-quick/plugin-unit/report/pipeline.test.ts）：发现后应修复过时断言而非删除（共存原则）
 - 用户终端可能是 cmd.exe（`#` 注释行会报"不是内部或外部命令"），给命令时不要带注释行；npm pack 偶发被沙箱拦存放临时文件，单独重试即可
 
-**下一步（未开工）：趋势追踪**——`history.jsonl` 数据变现（`--trend`），存档地基已就绪。
-
-战略备忘：护城河 = DSH session 日志归因 × 覆盖率 × 行动闭环（竞品均只占单点）。已放弃方向：AI 贡献统计（ai-credit/ai-stats 已卷）、纯覆盖率解析增强（dsh-test-coverage 已占位），不要再投入。
+趋势追踪和单轮改动检查均已停止推进。
 
 ## 一、项目定位
 
-为 DeepSeek Harness（DSH，"一切皆插件"的 AI Agent 运行框架，GitHub 2800+ 第三方插件）开发开源插件，完成后发布 GitHub 并去官方 Discussion #2000 回帖 showcase（官方确认「评测」方向生态空白，竞品为零）。
-
-一句话卖点：**"AI 给你写的代码，到底有多少在被测试保护着？"**
-
-注意：这不是又一个覆盖率工具（c8 早已解决覆盖率本身）。差异化在 DSH 独有的**归因能力**——解析 DSH session 日志知道哪些文件是 AI 写的（外部工具如 Qodo/Diffblue 做不到的护城河），再叠加 c8 覆盖率，产出「AI 代码 vs 人工代码」覆盖率对比、未测 AI 文件风险清单、信任分。v0.2 方向（本次不做）：发现未测 AI 代码 → agent 自动补测试 → 重跑验证。
+早期版本从 DSH 项目会话日志中提取文件写入调用，叠加 c8 覆盖率，产出文件分组对比、未测文件清单及信任分。旧日志只能提供文件级线索，不能证明调用成功或某一行的作者。
 
 ## 二、已完成的 Spike 结论（实测验证过，直接采信，不要重新调研）
 
@@ -135,7 +154,7 @@ tests/
 2. **可测试性**：sessions 根路径必须可注入（构造参数），fixtures 用 `fzstd.compress()` 在测试里现场生成假 session 日志，绝不依赖真实 `~/.dsh`
 3. c8 作为本项目**直接依赖**、spawn 调用（不假设目标项目装了 c8）；**必须加 `--all` 标志**——否则从未被测试 import 的文件根本不会出现在覆盖率报告里，而"AI 写了但从未被加载"恰恰是最危险的场景；解析 `coverage-final.json`
 4. 路径归一化：session 写入事件里是绝对 Windows 路径，c8 输出的 key 也是路径，匹配前统一 separator/大小写并相对化到项目根
-5. 测试命令自动探测：读目标项目 package.json 的 scripts（test 优先），支持 `--test-command` 覆盖；目标项目无测试时优雅降级为"AI 代码 0% 受保护"
+5. 测试命令优先使用 `--test-command`，其次读取项目 `scripts.test`。缺少命令时提示无法检查。
 6. PowerShell 下 `node -e` 内联脚本极易语法出错（已踩坑两次），一律写 .mjs 文件执行
 
 依赖：runtime = cac / picocolors / c8 / fzstd；dev = typescript / tsup / vitest / @types/node
@@ -143,7 +162,7 @@ tests/
 ## 五、MVP 边界（不许扩散）
 
 - 仅支持 JS/TS 项目
-- 文件级归因（不做行级，留 v0.3）
+- 早期版本使用文件级归因，单轮改动行追踪仅保留实验原型。
 - 归因规则：被 write/edit/str_replace_editor 写过的文件 = AI 文件（人工事后手改仍算 AI 文件，README 写明）
 - README 必须主动声明："覆盖率是起点指标，不是质量判决"（2026 年社区已有"91% 覆盖率抓 0 bug"的反面叙事，先堵住懂行者的挑战）
 - v0.2 预留：analyze 输出包含 `untestedFiles` 清单结构；CLI 留 `fix` 命令占位（输出 "coming in v0.2"）
