@@ -10,6 +10,14 @@ import type {
 /** 行级 gap 区间上限：防超大文件的行号列表撑爆 fix 计划 JSON */
 const MAX_UNCOVERED_RANGES = 8
 
+/** 空缺口列表只有在测量范围完整时才能表示全部覆盖。 */
+export function hasFullCoverage(analysis: AnalyzeResult): boolean {
+  return analysis.ai.totalLines > 0 &&
+    analysis.ai.coveredLines === analysis.ai.totalLines &&
+    analysis.aiFilesMissingCoverage === 0 &&
+    analysis.untestedAiFiles.length === 0
+}
+
 /** 将升序行号数组压缩为连续行区间（闭区间），最多保留前 MAX_UNCOVERED_RANGES 个 */
 function toRanges(lineNumbers: number[]): LineRange[] {
   const ranges: LineRange[] = []
@@ -63,7 +71,7 @@ function isTestFile(file: string): boolean {
  * 归因到但不在覆盖率报告中的 AI 文件单独计数（aiFilesMissingCoverage）。
  *
  * @param attribution DSH session 归因结果
- * @param coverage c8 覆盖率结果（testRan=false 时 files 为空，AI 组全部按 0% 处理）
+ * @param coverage c8 覆盖率结果（没有数据时不应据此下覆盖结论）
  */
 export function analyze(attribution: AttributionResult, coverage: CoverageResult): AnalyzeResult {
   const aiCovs: { totalLines: number; coveredLines: number; file: string }[] = []
@@ -80,7 +88,7 @@ export function analyze(attribution: AttributionResult, coverage: CoverageResult
         continue
       }
       aiCovs.push({ ...cov })
-      // 未测 AI 文件：存在未覆盖行即入清单（v0.2 自动补测试的输入）
+      // 存在未覆盖行即进入补测候选清单。
       if (cov.coveredLines < cov.totalLines) {
         untested.push({
           file,
@@ -95,9 +103,9 @@ export function analyze(attribution: AttributionResult, coverage: CoverageResult
     }
   }
 
-  // 归因到但覆盖率报告中不存在的文件（如被 --exclude 误伤、文件已删除）
+  // 被排除、已删除或缺失语句数据的源码不能视作已覆盖。
   for (const file of attribution.files.keys()) {
-    if (!coverage.files.has(file)) missingCoverage++
+    if (!isTestFile(file) && !coverage.files.get(file)?.totalLines) missingCoverage++
   }
 
   // 按未覆盖行数降序，同数按路径字典序稳定排序

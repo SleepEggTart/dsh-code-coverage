@@ -3,6 +3,7 @@
  * CLI 只负责"发现 + 计划 + 验证"，测试代码的生成交给 DSH agent（吃生态协同）。
  */
 import type { AnalyzeResult, LineRange, TrustScore, UntestedAiFile } from './types.js'
+import { hasFullCoverage } from './analyze.js'
 
 /** 单个补测试目标 */
 export interface FixTarget {
@@ -43,6 +44,7 @@ export interface FixPlan {
     grade: string | null
     aiCoveragePct: number
     untestedAiCount: number
+    aiFilesMissingCoverage?: number
   }
   /** 补测试目标（按未覆盖行数降序，最多 topN 个） */
   targets: FixTarget[]
@@ -72,6 +74,12 @@ export function buildFixPlan(
   projectRoot: string,
   topN: number,
 ): FixPlan {
+  if (!Number.isSafeInteger(topN) || topN < 1) {
+    throw new Error('补测试目标数 top 必须为正整数')
+  }
+  if (!analysis.untestedAiFiles.length && !hasFullCoverage(analysis)) {
+    throw new Error('覆盖率数据不完整，无法确认是否需要补测试，请检查归因与报告范围')
+  }
   const targets: FixTarget[] = analysis.untestedAiFiles.slice(0, topN).map((f: UntestedAiFile) => {
     // 防御性读取：兼容无区间数据的旧格式分析结果
     const ranges = f.uncoveredRanges ?? []
@@ -88,9 +96,9 @@ export function buildFixPlan(
       suggestedTestFile: suggestTestFile(f.file),
       guidance:
         `为 ${f.file} 编写单元测试到 ${suggestTestFile(f.file)}：` +
-        `该文件由 AI 生成，共 ${f.totalLines} 行可执行代码，其中 ${f.uncoveredLines} 行未被任何测试覆盖。` +
+        `该文件有 DSH 修改记录，共 ${f.totalLines} 行可执行代码，其中 ${f.uncoveredLines} 行在本次测试中未覆盖。` +
         (rangesHint ? `${rangesHint} ` : '') +
-        `优先覆盖其导出的公共函数与主要分支路径；完成后运行 dsh-code-coverage verify 验证信任分变化。`,
+        '优先覆盖其导出的公共函数与主要分支路径。',
     }
   })
 
@@ -103,12 +111,15 @@ export function buildFixPlan(
       grade: trust.grade,
       aiCoveragePct: analysis.ai.coveragePct,
       untestedAiCount: analysis.untestedAiFiles.length,
+      aiFilesMissingCoverage: analysis.aiFilesMissingCoverage,
     },
     targets,
     nextStep:
       targets.length === 0
-        ? '没有需要修复的高危未测 AI 文件，无需补测试'
-        : '按 targets 生成测试后运行 dsh-code-coverage verify 验证信任分提升',
+        ? '没有需要修复的高危未测 AI 文件，已统计源码行均已覆盖'
+        : analysis.aiFilesMissingCoverage
+          ? '计划仅包含可统计的目标。覆盖率数据不完整，请核对统计范围后重新建立基线。'
+          : '按 targets 生成测试后运行 dsh-code-coverage verify 验证信任分提升',
   }
 }
 
@@ -123,6 +134,7 @@ export function renderFixPlan(plan: FixPlan): string {
   lines.push('')
   lines.push(`  基线: 信任分 ${score} · AI 覆盖率 ${plan.baseline.aiCoveragePct}% · 未测 AI 文件 ${plan.baseline.untestedAiCount} 个`)
 
+  if (plan.baseline.aiFilesMissingCoverage) lines.push(`  ⚠ ${plan.nextStep}`)
   if (plan.targets.length === 0) {
     lines.push('')
     lines.push('  ✓ 没有需要修复的高危未测 AI 文件')
@@ -143,6 +155,8 @@ export function renderFixPlan(plan: FixPlan): string {
   }
   lines.push('')
   lines.push('  → 完整指引已写入 dsh-fix-plan.json，交给 agent 按计划补测试')
-  lines.push('  → 补完后运行 dsh-code-coverage verify 验证信任分提升')
+  if (!plan.baseline.aiFilesMissingCoverage) {
+    lines.push('  → 补完后运行 dsh-code-coverage verify 对比文件级覆盖指标')
+  }
   return lines.join('\n')
 }

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -19,7 +19,7 @@ interface IstanbulFileCoverage {
  * - 必须加 --all：否则从未被测试 import 的文件不会出现在报告里，
  *   而"AI 写了但从未被加载"恰恰是最危险的场景
  * - 输出到临时目录，解析 coverage-final.json 后清理
- * - 测试命令探测：显式传入 > 目标项目 scripts.test > 降级为不跑（AI 代码按 0% 处理）
+ * - 测试命令探测：显式传入 > 目标项目 scripts.test；缺少命令与覆盖率为零分开处理
  */
 export class C8Runner {
   /** 显式测试命令（--test-command），优先级最高 */
@@ -31,12 +31,12 @@ export class C8Runner {
 
   /** 探测测试命令：显式 > scripts.test；都没有返回 null */
   detectTestCommand(cwd: string): string | null {
-    if (this.testCommandOverride) return this.testCommandOverride
+    if (this.testCommandOverride !== null) return this.testCommandOverride.trim() || null
     try {
       const pkg = JSON.parse(readFileSync(path.join(cwd, 'package.json'), 'utf8')) as {
         scripts?: Record<string, string>
       }
-      return pkg.scripts?.test ?? null
+      return pkg.scripts?.test?.trim() || null
     } catch {
       return null
     }
@@ -57,6 +57,7 @@ export class C8Runner {
     const c8Bin = require.resolve('c8/bin/c8.js')
 
     const reportDir = mkdtempSync(path.join(tmpdir(), 'dsh-cov-'))
+    const rawDir = path.join(reportDir, 'raw')
     try {
       // 显式 include 覆盖 JS/TS；显式 exclude 排除产物目录（c8 默认排除 node_modules）
       // 注意：报告目录选项是 --reports-dir（--reporter-dir 会被 yargs 静默忽略）
@@ -64,6 +65,8 @@ export class C8Runner {
         '--all',
         '--reporter=json',
         `--reports-dir=${reportDir}`,
+        // c8 会清理原始数据目录，避免沿用外层进程的 NODE_V8_COVERAGE。
+        `--temp-directory=${rawDir}`,
         '--include=**/*.js',
         '--include=**/*.cjs',
         '--include=**/*.mjs',
@@ -78,26 +81,51 @@ export class C8Runner {
         // 按空白拆分测试命令（MVP 不支持带引号的复杂命令，README 注明）
         ...testCommand.split(/\s+/).filter(Boolean),
       ]
-      // shell:false 直接 spawn，避免依赖 cmd.exe；容忍非零退出码（测试失败仍有覆盖率数据）
-      spawnSync(process.execPath, [c8Bin, ...args], {
+      // c8 在断言失败后仍可能写出完整报告。必须先校验进程结果。
+      const run = spawnSync(process.execPath, [c8Bin, ...args], {
         cwd,
-        stdio: 'pipe',
-        encoding: 'utf8',
+        stdio: 'ignore',
       })
-
-      let finalJson: string
-      try {
-        finalJson = readFileSync(path.join(reportDir, 'coverage-final.json'), 'utf8')
-      } catch {
-        // c8 没产出覆盖率数据（比如测试命令本身崩溃）
-        return { files: new Map(), testCommand, testRan: false }
+      if (run.error) throw new Error(`测试执行失败（${run.error.message}）`)
+      if (run.signal) throw new Error(`测试执行失败，进程被信号 ${run.signal} 中断`)
+      if (run.status !== 0) {
+        throw new Error(`测试或覆盖率采集失败（退出码 ${run.status}），请单独运行测试命令排查`)
       }
 
-      const files = parseCoverageFinal(finalJson, cwd)
+      let files: Map<string, FileCoverage>
+      try {
+        const finalJson = readFileSync(path.join(reportDir, 'coverage-final.json'), 'utf8')
+        files = parseCoverageFinal(finalJson, cwd)
+      } catch {
+        throw new Error('覆盖率报告缺失或格式无效，无法判断测试覆盖情况')
+      }
+      if (![...files.values()].some((file) => file.totalLines > 0)) {
+        throw new Error('覆盖率报告中没有可统计的项目源码行，请检查测试范围与 c8 配置')
+      }
+      // --all 在没有任何采集数据时也能生成全零报告。仅在全零时复核原始记录。
+      if (![...files.values()].some((file) => file.coveredLines > 0) && !hasV8Data(rawDir)) {
+        throw new Error('未采集到有效的 V8 覆盖率数据，无法确认零覆盖，请检查测试命令与进程配置')
+      }
       return { files, testCommand, testRan: true }
     } finally {
       rmSync(reportDir, { recursive: true, force: true })
     }
+  }
+}
+
+function hasV8Data(dir: string): boolean {
+  try {
+    return readdirSync(dir).some((name) => {
+      if (!name.endsWith('.json')) return false
+      try {
+        const data = JSON.parse(readFileSync(path.join(dir, name), 'utf8'))
+        return Array.isArray(data?.result) && data.result.length > 0
+      } catch {
+        return false
+      }
+    })
+  } catch {
+    return false
   }
 }
 
@@ -116,7 +144,12 @@ export function parseCoverageFinal(json: string, projectRoot: string): Map<strin
     const statementMap = cov.statementMap ?? {}
     const counts = cov.s ?? {}
     for (const [idx, loc] of Object.entries(statementMap)) {
-      const count = counts[idx] ?? 0
+      const count = counts[idx]
+      if (count === undefined || !Number.isSafeInteger(count) || count < 0 ||
+          !Number.isSafeInteger(loc.start.line) || !Number.isSafeInteger(loc.end.line) ||
+          loc.start.line < 1 || loc.end.line < loc.start.line) {
+        throw new Error('覆盖率报告中的语句行号或执行次数无效')
+      }
       for (let line = loc.start.line; line <= loc.end.line; line++) {
         totalLines.add(line)
         if (count > 0) coveredLines.add(line)

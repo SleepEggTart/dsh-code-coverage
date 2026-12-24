@@ -72,7 +72,7 @@ export interface LineRange {
   end: number
 }
 
-/** 高危未测 AI 文件条目（v0.2 自动补测试的输入） */
+/** 高危未测 AI 文件条目（补测计划的输入） */
 export interface UntestedAiFile {
   file: string
   /** 可执行行总数 */
@@ -91,7 +91,7 @@ export interface AnalyzeResult {
   human: GroupStats
   /** 未测 AI 文件清单，按未覆盖行数降序 */
   untestedAiFiles: UntestedAiFile[]
-  /** 归因到但未出现在覆盖率报告中的 AI 文件数 */
+  /** 已归因但缺少可统计行的 AI 源文件数（不含测试文件） */
   aiFilesMissingCoverage: number
   /** 参与分析的文件总数 */
   totalFiles: number

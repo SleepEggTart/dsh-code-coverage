@@ -65,9 +65,19 @@ export async function runPipeline(opts: PipelineOptions): Promise<PipelineResult
   // 2. 覆盖率
   const runner = new C8Runner(testCommand)
   const coverage = await runner.run(projectRoot)
+  if (!coverage.testRan) {
+    throw new Error('未找到测试命令，请设置 package.json 的 scripts.test 或显式指定测试命令')
+  }
 
   // 3. 交叉分析 + 信任分
   const analysis = analyze(attribution, coverage)
+  if (analysis.ai.totalLines === 0) {
+    throw new Error(
+      analysis.aiFilesMissingCoverage > 0
+        ? '已归因的 AI 源码缺少可统计的覆盖率数据，请检查文件路径和 c8 配置'
+        : '未找到可统计的 AI 源码，无法判断覆盖率，请检查 DSH 会话、日志格式和项目路径',
+    )
+  }
   const trust = computeTrustScore(analysis)
 
   return {

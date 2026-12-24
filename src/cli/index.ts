@@ -5,7 +5,7 @@ import pkg from '../../package.json' with { type: 'json' }
 import { runPipeline } from '../pipeline.js'
 import { renderTerminalReport } from '../report/terminal.js'
 import { renderHtmlReport } from '../report/html.js'
-import { renderVerifyReport } from '../report/verify.js'
+import { hasIncompleteEvidence, renderVerifyReport } from '../report/verify.js'
 import { buildFixPlan, renderFixPlan } from '../core/fix.js'
 import { appendHistory, buildEntry, lastEntry } from '../core/history.js'
 import path from 'node:path'
@@ -108,7 +108,8 @@ async function run(dir: string | undefined, options: {
     }
   }
 
-  // 追加运行存档（verify 对比与趋势追踪的数据地基）
+  // 部分报告可用于定位缺口，但不能替换可比较的基线。
+  if (result.analysis.aiFilesMissingCoverage) return
   try {
     appendHistory(projectRoot, buildEntry(result.analysis, result.trust, result.sessionCount))
   } catch {
@@ -116,7 +117,7 @@ async function run(dir: string | undefined, options: {
   }
 }
 
-/** fix 流程：跑管线 → 存档基线 → 生成补测试计划（终端摘要 + dsh-fix-plan.json） */
+/** fix 流程：跑管线 → 保存补测试计划 → 记录计划对应的基线 */
 async function fix(options: {
   cwd?: string
   testCommand?: string
@@ -131,21 +132,20 @@ async function fix(options: {
     testCommand: options.testCommand,
     dshRoot: options.dshRoot,
   })
-  appendHistory(projectRoot, buildEntry(result.analysis, result.trust, result.sessionCount))
-
   // 生成补测试计划
   const plan = buildFixPlan(result.analysis, result.trust, projectRoot, options.top ?? 1)
-  console.log(renderFixPlan(plan))
 
   // 机器可读版写入项目根（供 agent 消费）
   const planPath = path.join(projectRoot, 'dsh-fix-plan.json')
   try {
     fs.writeFileSync(planPath, JSON.stringify(plan, null, 2) + '\n', 'utf-8')
+    appendHistory(projectRoot, buildEntry(result.analysis, result.trust, result.sessionCount))
+    console.log(renderFixPlan(plan))
     if (plan.targets.length > 0) {
       console.log(pc.green(`\n✓ 计划已写入: ${planPath}`))
     }
   } catch (error) {
-    console.error(pc.red(`错误: 无法写入计划文件: ${error instanceof Error ? error.message : String(error)}`))
+    console.error(pc.red(`错误: 无法保存计划或基线: ${error instanceof Error ? error.message : String(error)}`))
     process.exitCode = 1
   }
 }
@@ -177,12 +177,15 @@ async function verify(options: {
 
   // 输出对比（存档在对比之后追加，确保基线语义正确）
   console.log(renderVerifyReport(baseline, current))
-  appendHistory(projectRoot, current)
+  if (hasIncompleteEvidence(baseline) || hasIncompleteEvidence(current)) process.exitCode = 1
+  if (!hasIncompleteEvidence(current)) appendHistory(projectRoot, current)
 }
 
 export async function main(argv: string[]): Promise<void> {
   try {
-    cli.parse(argv, { run: true })
+    // cac 的 parse 不等待异步 action，显式等待才能统一处理拒绝与退出码。
+    cli.parse(argv, { run: false })
+    await cli.runMatchedCommand()
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     // 提供可操作的修复建议，而非仅报错

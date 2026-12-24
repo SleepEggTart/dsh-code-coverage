@@ -33,13 +33,15 @@ function renderRow(row: DeltaRow): string {
   return `  ${row.label}: ${b} → ${a} (${d}) ${sym}`
 }
 
-/**
- * 闭环成功判定：信任分提升，或（信任分持平但未覆盖行数下降）
- * 供 CLI 渲染与插件 verify 工具共用，保证两侧口径一致
- */
+/** 缺少文件或可统计行时，总分变化不能证明覆盖改善。 */
+export function hasIncompleteEvidence(entry: HistoryEntry): boolean {
+  return !Number.isFinite(entry.trustScore) || Boolean(entry.aiFilesMissingCoverage)
+}
+
+/** 文件级改善判定供 CLI、报告和插件卡片共用。 */
 export function isClosedLoopSuccess(baseline: HistoryEntry, current: HistoryEntry): boolean {
-  const trustUp =
-    baseline.trustScore !== null && current.trustScore !== null && current.trustScore > baseline.trustScore
+  if (hasIncompleteEvidence(baseline) || hasIncompleteEvidence(current)) return false
+  const trustUp = Number(current.trustScore) > Number(baseline.trustScore)
   const linesDown = current.untestedAiLines < baseline.untestedAiLines
   return trustUp || (current.trustScore === baseline.trustScore && linesDown)
 }
@@ -68,10 +70,12 @@ export function renderVerifyReport(baseline: HistoryEntry, current: HistoryEntry
   lines.push('')
   for (const row of rows) lines.push(renderRow(row))
   lines.push('')
-  lines.push(
-    success
-      ? '  ✓ 闭环成功：AI 代码测试保护度提升'
-      : '  ✗ 闭环未生效：指标未改善。检查新增测试是否真的覆盖了目标文件，或重跑 fix 更新计划',
-  )
+  if (hasIncompleteEvidence(baseline) || hasIncompleteEvidence(current)) {
+    lines.push('  ⚠ 闭环未生效，基线或本次覆盖率数据不完整，无法验证改善。请核对统计范围后重新建立基线。')
+  } else {
+    lines.push(success
+      ? '  ✓ 闭环成功，文件级覆盖指标改善。仍需核对原目标行。'
+      : '  ✗ 闭环未生效，指标未改善。检查新增测试是否覆盖了目标文件，或重跑 fix 更新计划')
+  }
   return lines.join('\n')
 }

@@ -198,6 +198,16 @@ describe('analyze 更多边界场景', () => {
 })
 
 describe('parseCoverageFinal 行级 gap 数据推导', () => {
+  it.each([
+    [0, 1, 1], [2, 1, 1], [1, 1.5, 1], [1, 1, -1], [1, 1, undefined],
+  ])('拒绝无效区间或计数 (%s, %s, %s)', (start, end, count) => {
+    const data = { '/proj/a.js': {
+      statementMap: { 0: { start: { line: start }, end: { line: end } } },
+      s: { 0: count },
+    } }
+    expect(() => parseCoverageFinal(JSON.stringify(data), '/proj')).toThrow(/行号或执行次数/)
+  })
+
   /** 构造最小 istanbul coverage-final.json：两个语句，一个命中一个未命中 */
   function mkFinalJson(): string {
     return JSON.stringify({

@@ -48,6 +48,7 @@ describe('renderTerminalReport', () => {
       trust: { score: null, grade: null },
     })
     expect(report).toContain('未探测到测试命令')
+    expect(report).not.toContain('均已被测试覆盖')
   })
 
   it('有测试命令但测试未产出数据时显示另一条警告', () => {
@@ -59,6 +60,7 @@ describe('renderTerminalReport', () => {
       trust: { score: null, grade: null },
     })
     expect(report).toContain('测试执行未产出覆盖率数据')
+    expect(report).not.toContain('均已被测试覆盖')
   })
 
   it('所有 AI 文件已覆盖时显示绿色 ✓', () => {
@@ -104,6 +106,7 @@ describe('renderTerminalReport', () => {
       trust: { score: 60, grade: 'B' },
     })
     expect(report).toContain('3 个 AI 文件未出现在覆盖率报告中')
+    expect(report).not.toContain('均已被测试覆盖')
   })
 
   it('报告包含项目路径和 session 数', () => {

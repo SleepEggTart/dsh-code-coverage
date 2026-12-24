@@ -98,6 +98,7 @@ describe('HTML 报告生成', () => {
   it('当所有 AI 文件均被测试覆盖时，应显示相应提示', () => {
     const analysisWithoutUntested: AnalyzeResult = {
       ...mockAnalysis,
+      ai: { ...mockAnalysis.ai, coveredLines: 100, coveragePct: 100 },
       untestedAiFiles: [],
     }
 
@@ -106,10 +107,24 @@ describe('HTML 报告生成', () => {
       sessionCount: 3,
       coverage: mockCoverage,
       analysis: analysisWithoutUntested,
-      trust: mockTrust,
+      trust: { score: 100, grade: 'A' },
     })
 
     expect(html).toContain('✓ 所有 AI 代码文件均已被测试覆盖')
+  })
+
+  it('空清单不能抵消缺失文件或未覆盖行', () => {
+    for (const analysis of [
+      { ...mockAnalysis, untestedAiFiles: [] },
+      { ...mockAnalysis, ai: { ...mockAnalysis.ai, coveredLines: 100, coveragePct: 100 },
+        aiFilesMissingCoverage: 1, untestedAiFiles: [] },
+    ]) {
+      const html = renderHtmlReport({
+        projectRoot: '/test', sessionCount: 1, coverage: mockCoverage, analysis, trust: mockTrust,
+      })
+      expect(html).toContain('证据不足')
+      expect(html).not.toContain('均已被测试覆盖')
+    }
   })
 
   it('应包含正确的颜色类名', () => {

@@ -1,4 +1,5 @@
 import pc from 'picocolors'
+import { hasFullCoverage } from '../core/analyze.js'
 import type { AnalyzeResult, CoverageResult, TrustScore } from '../core/types.js'
 
 /** 千分位格式化 */
@@ -61,8 +62,8 @@ export function renderTerminalReport(opts: {
     lines.push(
       pc.yellow(
         coverage.testCommand === null
-          ? '⚠ 未探测到测试命令（package.json 无 scripts.test），覆盖率按 0% 计算'
-          : '⚠ 测试执行未产出覆盖率数据，覆盖率按 0% 计算',
+          ? '⚠ 未探测到测试命令（package.json 无 scripts.test），无法判断覆盖情况'
+          : '⚠ 测试执行未产出覆盖率数据，无法判断覆盖情况',
       ),
     )
     lines.push('')
@@ -73,7 +74,9 @@ export function renderTerminalReport(opts: {
 
   // 高危未测 AI 文件
   if (analysis.untestedAiFiles.length === 0) {
-    lines.push(pc.green('✓ 所有 AI 代码文件均已被测试覆盖'))
+    lines.push(coverage.testRan && hasFullCoverage(analysis)
+      ? pc.green('✓ 所有 AI 代码文件均已被测试覆盖')
+      : pc.yellow('⚠ 证据不足，无法确认 AI 代码是否全部覆盖'))
   } else {
     lines.push(pc.bold(`高危未测 AI 文件 Top ${Math.min(topN, analysis.untestedAiFiles.length)}`) + pc.dim('（按未覆盖行数）'))
     lines.push(pc.dim('─'.repeat(56)))
@@ -92,7 +95,7 @@ export function renderTerminalReport(opts: {
   }
 
   if (analysis.aiFilesMissingCoverage > 0) {
-    lines.push(pc.dim(`（另有 ${analysis.aiFilesMissingCoverage} 个 AI 文件未出现在覆盖率报告中）`))
+    lines.push(pc.yellow(`⚠ ${analysis.aiFilesMissingCoverage} 个 AI 文件未出现在覆盖率报告中或没有可统计行，分数仅代表已统计部分`))
     lines.push('')
   }
 

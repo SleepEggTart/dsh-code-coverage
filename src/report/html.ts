@@ -3,6 +3,7 @@
  * 内容分四块：AI vs 人工对比卡片、信任分大数字卡片、高危未测 AI 文件表格、页脚免责声明。
  */
 import type { AnalyzeResult, CoverageResult, TrustScore } from '../core/types.js'
+import { hasFullCoverage } from '../core/analyze.js'
 
 /** 千分位格式化 */
 function fmt(n: number): string {
@@ -314,8 +315,13 @@ export function renderHtmlReport(opts: {
     <!-- 第三块：高危未测 AI 文件表格 -->
     <div class="card">
       <h2 class="card-title">高危未测 AI 文件</h2>
+      ${analysis.aiFilesMissingCoverage > 0
+        ? `<p>⚠ ${analysis.aiFilesMissingCoverage} 个 AI 源文件缺少覆盖率数据，分数仅代表已统计部分</p>`
+        : ''}
       ${analysis.untestedAiFiles.length === 0
-        ? '<p class="empty-message">✓ 所有 AI 代码文件均已被测试覆盖</p>'
+        ? opts.coverage.testRan && hasFullCoverage(analysis)
+          ? '<p class="empty-message">✓ 所有 AI 代码文件均已被测试覆盖</p>'
+          : '<p class="empty-message">证据不足，无法确认 AI 代码是否全部覆盖</p>'
         : `<p>共 ${analysis.untestedAiFiles.length} 个文件需要关注</p>
            <div class="table-container">
              <table>

@@ -6,7 +6,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { runPipeline } from '../pipeline.js'
 import { renderTerminalReport } from '../report/terminal.js'
-import { renderVerifyReport, isClosedLoopSuccess } from '../report/verify.js'
+import { hasIncompleteEvidence, renderVerifyReport, isClosedLoopSuccess } from '../report/verify.js'
 import { buildFixPlan } from '../core/fix.js'
 import { appendHistory, buildEntry, lastEntry } from '../core/history.js'
 import type { ToolContext, ToolDefinition, ToolResult } from './types.js'
@@ -41,6 +41,7 @@ interface CoverageSummary {
   topRiskFile: string | null
   /** 高危未测 Top1 的未覆盖行数（无则为 null） */
   topRiskUncoveredLines: number | null
+  aiFilesMissingCoverage?: number
 }
 
 /** execute 的结构化返回值（报告 + 卡片摘要） */
@@ -53,6 +54,7 @@ interface CoverageCheckResult {
 
 /** fix 工具的卡片摘要 */
 interface FixSummary {
+  aiFilesMissingCoverage?: number
   /** 补测试目标数 */
   targetCount: number
   /** 高危未测 Top1 文件（无则为 null） */
@@ -73,6 +75,7 @@ interface CoverageFixResult {
 
 /** verify 工具的卡片摘要 */
 interface VerifySummary {
+  incomplete?: boolean
   /** 闭环是否成功（信任分提升，或持平但未覆盖行下降） */
   success: boolean
   /** 基线信任分（无 AI 代码时为 null） */
@@ -162,7 +165,7 @@ export function apply(ctx: ToolContext): void {
 
 副作用：
 - 会运行目标项目的测试命令（如 npm test）
-- 会生成覆盖率报告`,
+- 会生成覆盖率报告，首次数据完整的检查在 <cwd>/.dsh-coverage/history.jsonl 建立基线`,
     parameters: {
       type: 'object',
       properties: {
@@ -224,9 +227,14 @@ export function apply(ctx: ToolContext): void {
 
         // 存在历史存档时提示 agent 可用 verify 直接对比（引导闭环行为）
         const baseline = lastEntry(cwd)
-        if (baseline) {
+        if (baseline && !hasIncompleteEvidence(baseline)) {
           const prevScore = baseline.trustScore === null ? '无 AI 代码' : `${baseline.trustScore}（${baseline.grade}）`
           report += `\n\n上次运行存档: 信任分 ${prevScore} · AI 覆盖率 ${baseline.aiCoveragePct}% · ${baseline.timestamp}\n如需与上次对比验证变化，调用 code_coverage_verify。`
+        } else if (result.analysis.aiFilesMissingCoverage) {
+          report += '\n\n覆盖率数据不完整，未建立可复验的基线。'
+        } else {
+          appendHistory(cwd, buildEntry(result.analysis, result.trust, result.sessionCount))
+          report += '\n\n已建立检查基线，补测后可调用 code_coverage_verify。'
         }
 
         // 投影卡片摘要
@@ -242,6 +250,7 @@ export function apply(ctx: ToolContext): void {
           untestedAiCount: result.analysis.untestedAiFiles.length,
           topRiskFile: result.analysis.untestedAiFiles[0]?.file ?? null,
           topRiskUncoveredLines: result.analysis.untestedAiFiles[0]?.uncoveredLines ?? null,
+          aiFilesMissingCoverage: result.analysis.aiFilesMissingCoverage,
         }
 
         return { report, summary }
@@ -252,6 +261,7 @@ export function apply(ctx: ToolContext): void {
     },
     // 完成态展示器：从持久化的 meta 读回摘要，生成信任分卡片（标题 + unicode 条形图）
     presentResult: (_args, result: ToolResult) => {
+      if (result.isError) return undefined
       const summary = toSummary(result.meta)
       if (!summary) return undefined
 
@@ -266,6 +276,9 @@ export function apply(ctx: ToolContext): void {
         `AI   ${bar(summary.aiCoveragePct)} ${Math.round(summary.aiCoveragePct)}%（${summary.aiLines} 行 · ${summary.aiFileCount} 文件）`,
         `人工 ${bar(summary.humanCoveragePct)} ${Math.round(summary.humanCoveragePct)}%（${summary.humanLines} 行）`,
       ]
+      if (summary.aiFilesMissingCoverage) {
+        lines.push(`⚠ ${summary.aiFilesMissingCoverage} 个 AI 源文件缺少覆盖率数据，分数仅代表已统计部分`)
+      }
       if (summary.topRiskFile && summary.topRiskUncoveredLines !== null) {
         lines.push(
           `高危未测 Top1: ${summary.topRiskFile}（${summary.topRiskUncoveredLines} 行未覆盖，共 ${summary.untestedAiCount} 个未测 AI 文件）`,
@@ -292,12 +305,12 @@ export function apply(ctx: ToolContext): void {
 
 何时调用：
 - 当用户想提高信任分 / 给 AI 代码补测试时
-- 在 code_coverage_check 发现未测 AI 文件之后
+- 仅检查时停在 code_coverage_check，用户明确要求制定计划或补测时才调用本工具
 
 行为：
 - 运行目标项目测试并分析覆盖率
 - 生成补测试计划写入 <cwd>/dsh-fix-plan.json（含目标文件、未覆盖行数、建议测试文件路径）
-- 你（agent）应按计划编写测试，完成后调用 code_coverage_verify 验证
+- 仅在用户要求补测后按计划编写测试，完成后调用 code_coverage_verify 验证
 
 前置条件：
 - 目标项目是 JavaScript/TypeScript 项目
@@ -349,9 +362,8 @@ export function apply(ctx: ToolContext): void {
       }
 
       try {
-        // 跑管线并存档基线（verify 据此对比）
+        // 先验证计划可生成，避免失败时覆盖基线。
         const result = await runPipeline({ cwd, testCommand, dshRoot })
-        appendHistory(cwd, buildEntry(result.analysis, result.trust, result.sessionCount))
 
         // 生成补测试计划并写入项目根（供 agent 与外部工具消费）
         const plan = buildFixPlan(result.analysis, result.trust, cwd, top ?? 1)
@@ -360,15 +372,18 @@ export function apply(ctx: ToolContext): void {
           JSON.stringify(plan, null, 2) + '\n',
           'utf-8',
         )
+        appendHistory(cwd, buildEntry(result.analysis, result.trust, result.sessionCount))
 
         // 模型可见报告：计划摘要 + 每个目标的补测试指引
         const guidance = plan.targets.map((t) => `- ${t.guidance}`).join('\n')
-        const report =
-          plan.targets.length === 0
-            ? '没有需要修复的高危未测 AI 文件，无需补测试。'
-            : `已生成补测试计划（完整版已写入 ${path.join(cwd, 'dsh-fix-plan.json')}）：\n\n${guidance}\n\n按上述指引编写测试后，调用 code_coverage_verify 验证信任分变化。`
-
+        const nextStep = result.analysis.aiFilesMissingCoverage
+          ? `${plan.nextStep}在此之前，code_coverage_verify 无法判断改善。`
+          : '用户要求补测并完成后，调用 code_coverage_verify 对比文件级覆盖指标。'
+        const report = plan.targets.length === 0
+          ? plan.nextStep
+          : `已生成补测试计划（完整版已写入 ${path.join(cwd, 'dsh-fix-plan.json')}）：\n\n${guidance}\n\n${nextStep}`
         const summary: FixSummary = {
+          aiFilesMissingCoverage: result.analysis.aiFilesMissingCoverage,
           targetCount: plan.targets.length,
           topFile: plan.targets[0]?.file ?? null,
           topUncoveredLines: plan.targets[0]?.uncoveredLines ?? null,
@@ -383,23 +398,25 @@ export function apply(ctx: ToolContext): void {
       }
     },
     presentResult: (_args, result: ToolResult) => {
+      if (result.isError) return undefined
       const summary = toFixSummary(result.meta)
       if (!summary) return undefined
 
       const title =
         summary.targetCount === 0
-          ? '补测试计划 · 无需修复'
+          ? '补测试计划 · 无目标'
           : `补测试计划 · ${summary.targetCount} 个目标 · 高危 ${summary.topFile}（${summary.topUncoveredLines} 行未覆盖）`
 
       const lines: string[] = []
       if (summary.targetCount > 0 && summary.topFile && summary.topSuggestedTestFile) {
         lines.push(`高危: ${summary.topFile} → 建议测试 ${summary.topSuggestedTestFile}`)
-        if (summary.trustScore !== null) {
+        if (summary.trustScore !== null && !summary.aiFilesMissingCoverage) {
           lines.push(`当前信任分: ${summary.trustScore}/100 · 补测后运行 code_coverage_verify 验证提升`)
         }
       } else {
-        lines.push('所有 AI 生成代码均已被测试覆盖')
+        lines.push('本次计划没有补测目标，请结合检查报告确认统计范围')
       }
+      if (summary.aiFilesMissingCoverage) lines.push(`⚠ ${summary.aiFilesMissingCoverage} 个 AI 源文件缺少覆盖率数据`)
 
       return {
         card: 'generic',
@@ -479,9 +496,10 @@ export function apply(ctx: ToolContext): void {
 
         // 对比输出（存档在对比后追加，确保基线语义正确）
         const report = renderVerifyReport(baseline, current)
-        appendHistory(cwd, current)
+        if (!hasIncompleteEvidence(current)) appendHistory(cwd, current)
 
         const summary: VerifySummary = {
+          incomplete: hasIncompleteEvidence(baseline) || hasIncompleteEvidence(current),
           success: isClosedLoopSuccess(baseline, current),
           beforeTrustScore: baseline.trustScore,
           afterTrustScore: current.trustScore,
@@ -497,6 +515,7 @@ export function apply(ctx: ToolContext): void {
       }
     },
     presentResult: (_args, result: ToolResult) => {
+      if (result.isError) return undefined
       const summary = toVerifySummary(result.meta)
       if (!summary) return undefined
 
@@ -507,7 +526,9 @@ export function apply(ctx: ToolContext): void {
         `AI 覆盖率: ${summary.beforeAiCoveragePct}% → ${summary.afterAiCoveragePct}%`,
         `剩余未测 AI 文件: ${summary.untestedAiCount} 个`,
       ]
-      if (!summary.success) {
+      if (summary.incomplete) {
+        lines.push('覆盖率数据不完整，请核对统计范围后重新建立基线')
+      } else if (!summary.success) {
         lines.push('提示: 检查新增测试是否真正覆盖了计划中的目标文件')
       }
 

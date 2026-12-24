@@ -1,6 +1,6 @@
 /**
- * 运行存档模块：把每次管线运行的关键指标追加到 <项目>/.dsh-coverage/history.jsonl。
- * 是 verify 对比与 v0.3 趋势追踪的数据地基。数据留在用户本机，不外传。
+ * 运行存档模块：把基线和复验指标追加到 <项目>/.dsh-coverage/history.jsonl。
+ * 数据留在用户本机，供 verify 对比。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -28,6 +28,8 @@ export interface HistoryEntry {
   untestedAiCount: number
   /** 未测 AI 未覆盖总行数 */
   untestedAiLines: number
+  /** 旧版存档不含此字段。存在未计量源码时不可据此宣告验证成功。 */
+  aiFilesMissingCoverage?: number
   /** 参与归因的 session 数 */
   sessionCount: number
 }
@@ -57,6 +59,7 @@ export function buildEntry(analysis: AnalyzeResult, trust: TrustScore, sessionCo
     humanCoveragePct: analysis.human.coveragePct,
     untestedAiCount: analysis.untestedAiFiles.length,
     untestedAiLines: analysis.untestedAiFiles.reduce((s, f) => s + f.uncoveredLines, 0),
+    aiFilesMissingCoverage: analysis.aiFilesMissingCoverage,
     sessionCount,
   }
 }

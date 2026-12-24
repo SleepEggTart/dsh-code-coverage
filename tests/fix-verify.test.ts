@@ -155,11 +155,21 @@ describe('fix 计划构建', () => {
   })
 
   it('无未测文件时 targets 为空且 nextStep 说明无需修复', () => {
-    const emptyAnalysis = { ...analysisFixture, untestedAiFiles: [] }
-    const plan = buildFixPlan(emptyAnalysis, trustFixture, '/proj', 1)
+    const emptyAnalysis = {
+      ...analysisFixture,
+      ai: { ...analysisFixture.ai, coveredLines: 200, coveragePct: 100 },
+      untestedAiFiles: [],
+    }
+    const plan = buildFixPlan(emptyAnalysis, { score: 100, grade: 'A' }, '/proj', 1)
     expect(plan.targets).toHaveLength(0)
     expect(plan.nextStep).toContain('没有')
     expect(renderFixPlan(plan)).toContain('没有需要修复')
+  })
+
+  it('数据不完整或截断数量非法时拒绝生成空计划', () => {
+    const empty = { ...analysisFixture, untestedAiFiles: [] }
+    expect(() => buildFixPlan(empty, trustFixture, '/proj', 1)).toThrow('数据不完整')
+    expect(() => buildFixPlan(analysisFixture, trustFixture, '/proj', 0)).toThrow('正整数')
   })
 
   it('终端渲染包含文件路径与行数', () => {
@@ -226,6 +236,15 @@ describe('verify 对比渲染', () => {
     const c = { ...baseline, trustScore: null, untestedAiLines: 0, timestamp: '2026-08-28T11:00:00.000Z' }
     const out = renderVerifyReport(b, c)
     expect(out).toContain('闭环未生效')
+  })
+
+  it('缺失源码导致总分上涨时不宣告改善', () => {
+    const partial = { ...baseline, trustScore: 100, untestedAiLines: 0, aiFilesMissingCoverage: 1 }
+    expect(renderVerifyReport(baseline, partial)).toContain('数据不完整')
+    expect(renderVerifyReport({ ...baseline, aiFilesMissingCoverage: 1 },
+      { ...baseline, trustScore: 90 })).not.toContain('闭环成功')
+    expect(renderVerifyReport({ ...baseline, trustScore: null },
+      { ...baseline, trustScore: null, untestedAiLines: 0 })).not.toContain('闭环成功')
   })
 })
 
